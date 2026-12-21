@@ -1,0 +1,70 @@
+/* Shared styles for the home page, track pages and conventional exercises. */
+:root {
+  --bg: #f6f5f1;
+  --panel: #ffffff;
+  --ink: #1d1d1b;
+  --muted: #6b6a64;
+  --line: #e2e0d8;
+  --accent: #3d5afe;
+  --soft: #f0efea;
+  --code-bg: #1e1f22;
+  --code-ink: #e6e6e3;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+a { color: var(--accent); }
+
+.wrap { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+.wrap.wide { max-width: 900px; }
+
+.topnav { display: flex; gap: 16px; justify-content: space-between; margin-bottom: 28px; font-size: 14px; }
+.topnav a { color: var(--muted); text-decoration: none; }
+.topnav a:hover { color: var(--accent); }
+
+h1.site { margin: 0 0 8px; font-size: 30px; }
+.lead { color: var(--muted); margin: 0 0 32px; font-size: 17px; }
+
+/* Cards used for tracks and exercise lists */
+.cards { display: grid; gap: 14px; }
+.cards.two { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+a.card {
+  display: block; padding: 20px 22px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none;
+  transition: border-color .15s, transform .15s;
+}
+a.card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.card .tag { font: 600 12px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+.card .title { display: block; font-size: 19px; font-weight: 650; margin: 6px 0 6px; }
+.card .desc { display: block; color: var(--muted); font-size: 15px; }
+.card ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+a.card.row { display: flex; gap: 18px; align-items: center; }
+a.card.row .num { font: 600 15px var(--mono); color: var(--accent); }
+a.card.row .title { font-size: 17px; margin: 0 0 2px; }
+.card.soon { padding: 16px 22px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 14px; }
+
+/* Rendered markdown */
+.md { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 36px 32px; }
+.md h1 { font-size: 28px; margin: 28px 0 12px; }
+.md h2 { font-size: 21px; margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.md h3 { font-size: 17px; margin: 24px 0 8px; }
+.md p, .md ul, .md ol { margin: 0 0 14px; }
+.md li { margin-bottom: 6px; }
+.md li > ul, .md li > ol { margin: 6px 0 0; }
+.md code { font-family: var(--mono); font-size: 13.5px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+.md pre { background: var(--code-bg); color: var(--code-ink); padding: 14px 16px; border-radius: 8px; overflow: auto; margin: 0 0 16px; }
+.md pre code { background: none; padding: 0; color: inherit; font-size: 13.5px; line-height: 1.55; }
+.md table { border-collapse: collapse; margin: 0 0 16px; }
+.md th, .md td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
+.md details { background: var(--soft); border-radius: 8px; padding: 10px 16px; margin: 0 0 16px; }
+.md details[open] { padding-bottom: 2px; }
+.md summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.md details > :nth-child(2) { margin-top: 12px; }
+.md .error { color: #b3261e; }
+
+@media (max-width: 600px) { .md { padding: 4px 18px 24px; } }

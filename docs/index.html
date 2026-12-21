@@ -3,27 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LLM the Hard Way: Playground</title>
-<style>
-  body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: #f6f5f1; color: #1d1d1b; }
-  .wrap { max-width: 720px; margin: 0 auto; padding: 48px 24px; }
-  h1 { margin: 0 0 8px; font-size: 28px; }
-  .lead { color: #6b6a64; margin: 0 0 32px; }
-  a.level { display: flex; gap: 16px; align-items: center; padding: 16px 18px; margin-bottom: 12px; background: #fff; border: 1px solid #e2e0d8; border-radius: 10px; color: inherit; text-decoration: none; }
-  a.level:hover { border-color: #3d5afe; }
-  .num { font: 600 14px ui-monospace, Menlo, monospace; color: #3d5afe; }
-  .name { font-weight: 600; }
-  .desc { color: #6b6a64; font-size: 14px; }
-</style>
+<title>LLM the Hard Way</title>
+<link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-<div class="wrap">
-  <h1>LLM the Hard Way</h1>
-  <p class="lead">Build language models from scratch, one level at a time. Each level gives you code that runs but has bugs. Fix it until every check passes.</p>
-  <a class="level" href="01-counting-tokens/">
-    <span class="num">01</span>
-    <span><span class="name">Counting Tokens</span><br><span class="desc">Turn Shakespeare into characters and count them.</span></span>
-  </a>
+<div class="wrap wide">
+  <h1 class="site">LLM the Hard Way</h1>
+  <p class="lead">Build language models from scratch, starting from simple counting. Pick the track that suits you. Both cover the same ideas.</p>
+
+  <div class="cards two">
+    <a class="card" href="conventional/">
+      <span class="tag">Conventional</span>
+      <span class="title">Exercises</span>
+      <span class="desc">Read the task, write Python on your own computer, and check your answers.</span>
+      <ul>
+        <li>Full freedom: your editor, your code</li>
+        <li>Works with real datasets on your machine</li>
+        <li>2 exercises</li>
+      </ul>
+    </a>
+    <a class="card" href="gamified/">
+      <span class="tag">Gamified</span>
+      <span class="title">Levels</span>
+      <span class="desc">Fix buggy JavaScript right in the browser until every check turns green.</span>
+      <ul>
+        <li>Nothing to install</li>
+        <li>Instant feedback and hints</li>
+        <li>1 level</li>
+      </ul>
+    </a>
+  </div>
 </div>
 </body>
 </html>
