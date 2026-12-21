@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 01: Counting Tokens · LLM the Hard Way</title>
+<style>
+  :root {
+    --bg: #f6f5f1;
+    --panel: #ffffff;
+    --ink: #1d1d1b;
+    --muted: #6b6a64;
+    --line: #e2e0d8;
+    --code-bg: #1e1f22;
+    --code-ink: #e6e6e3;
+    --accent: #3d5afe;
+    --ok: #1b8a4b;
+    --ok-bg: #e7f5ec;
+    --bad: #b3261e;
+    --bad-bg: #fbeceb;
+    --wait-bg: #f0efea;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  header a { color: var(--muted); text-decoration: none; font-size: 14px; }
+  header h1 { font-size: 18px; margin: 0; }
+  .progress { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+  .bar { width: 140px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .4s; }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 20px;
+    padding: 20px 24px 32px;
+    max-width: 1400px;
+    margin: 0 auto;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+
+  .brief { padding: 16px 18px; margin-bottom: 16px; }
+  .brief p { margin: 0 0 8px; }
+  .brief p:last-child { margin-bottom: 0; }
+  code { font-family: var(--mono); font-size: 13px; background: var(--wait-bg); padding: 1px 5px; border-radius: 4px; }
+
+  .editor-card { overflow: hidden; }
+  .toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .toolbar .status { margin-left: auto; font-size: 13px; color: var(--muted); }
+  button {
+    font: inherit; font-size: 14px; border-radius: 7px; padding: 6px 14px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  kbd { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  textarea#code {
+    display: block; width: 100%; min-height: 560px; resize: vertical; border: 0; margin: 0;
+    padding: 14px 16px; background: var(--code-bg); color: var(--code-ink);
+    font: 13.5px/1.6 var(--mono); tab-size: 2; outline: none; white-space: pre; overflow: auto;
+  }
+
+  .checks { padding: 16px 18px; margin-bottom: 16px; }
+  .check { border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: var(--wait-bg); }
+  .check:last-of-type { margin-bottom: 0; }
+  .check.ok { background: var(--ok-bg); }
+  .check.bad { background: var(--bad-bg); }
+  .check .row { display: flex; gap: 10px; align-items: baseline; }
+  .check .icon { width: 18px; flex: none; font-weight: 700; }
+  .check.ok .icon { color: var(--ok); }
+  .check.bad .icon { color: var(--bad); }
+  .check .q { font-weight: 600; }
+  .check .got { font-family: var(--mono); font-size: 13px; color: var(--muted); margin: 4px 0 0 28px; word-break: break-all; }
+  .check details { margin: 4px 0 0 28px; font-size: 14px; }
+  .check summary { cursor: pointer; color: var(--accent); }
+  .check.ok details { display: none; }
+
+  .win { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--ok); color: #fff; font-weight: 600; }
+  .win.show { display: block; }
+
+  .output { padding: 16px 18px; }
+  pre#out {
+    margin: 0; min-height: 160px; max-height: 360px; overflow: auto; padding: 12px 14px; border-radius: 8px;
+    background: var(--code-bg); color: var(--code-ink); font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all;
+  }
+  pre#out .err { color: #ff8a80; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← All levels</a>
+  <h1>Level 01: Counting Tokens</h1>
+  <div class="progress"><span id="score">0 / 4 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<main>
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>The program below counts tokens in Tiny Shakespeare, but it has bugs. Fix the code until all four checks turn green.</p>
+      <p><strong>Rule:</strong> one character is one token. Spaces, line breaks and punctuation are tokens too, and <code>'A'</code> and <code>'a'</code> are different tokens.</p>
+      <p>Your code gets the whole file as <code>text</code>, can print with <code>print(...)</code>, and must end with <code>return { totalTokens, uniqueTokens, top }</code>, where <code>top</code> lists <code>[token, count]</code> pairs, most frequent first.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Tiny Shakespeare…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! Every check passes. You've built a unigram language model's statistics by hand.</div>
+    </div>
+
+    <div class="card output">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+  </section>
+</main>
+
+<script type="text/plain" id="starter">// Level 01: Counting tokens
+// `text` holds the whole Tiny Shakespeare file.
+// Rule: one character = one token.
+
+// 1. Split the text into tokens.
+const tokens = text.toLowerCase().split(" ");
+
+// 2. Vocabulary: the unique tokens, sorted.
+//    A token's position in this list is its ID.
+const vocab = [...new Set(tokens)].sort();
+
+// 3. Count how many times each token occurs.
+const counts = new Map();
+for (const token of tokens) {
+  counts.set(token, (counts.get(token) || 0) + 1);
+}
+
+// 4. Rank the tokens, most frequent first.
+const top = [...counts.entries()].sort((a, b) => a[1] - b[1]);
+
+print("total tokens: ", tokens.length);
+print("unique tokens:", vocab.length);
+print("top 5:");
+for (const [token, count] of top.slice(0, 5)) {
+  print("  ", JSON.stringify(token), count);
+}
+
+return { totalTokens: tokens.length, uniqueTokens: vocab.length, top };
+</script>
+
+<script>
+(() => {
+  const DATA_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt";
+  const STORAGE_KEY = "llm-hard-way/level-01/code";
+  const TIME_LIMIT_MS = 10000;
+  const MAX_LINES = 2000;
+
+  const show = (v) => typeof v === "string" ? JSON.stringify(v) : String(v);
+  const pair = (p) => Array.isArray(p) ? `[${show(p[0])}, ${show(p[1])}]` : show(p);
+
+  const CHECKS = [
+    {
+      q: "How many tokens are there in total?",
+      got: (r) => show(r.totalTokens),
+      pass: (r) => r.totalTokens === 1115394,
+      hint: "Are you counting characters or words? With one character per token, the total is the length of the text.",
+    },
+    {
+      q: "How many unique tokens are there?",
+      got: (r) => show(r.uniqueTokens),
+      pass: (r) => r.uniqueTokens === 65,
+      hint: "Does the code change the text before splitting it? 'A' and 'a' must stay different tokens.",
+    },
+    {
+      q: "Which token is the most frequent, and how many times does it occur?",
+      got: (r) => Array.isArray(r.top) ? pair(r.top[0]) : "top is not an array",
+      pass: (r) => Array.isArray(r.top) && Array.isArray(r.top[0]) && r.top[0][0] === " " && r.top[0][1] === 169892,
+      hint: "Look at the sort comparison. Is the ranking really most frequent first? Remember that a space is a token too.",
+    },
+    {
+      q: "Which token is the second most frequent, and how many times does it occur?",
+      got: (r) => Array.isArray(r.top) ? pair(r.top[1]) : "top is not an array",
+      pass: (r) => Array.isArray(r.top) && Array.isArray(r.top[1]) && r.top[1][0] === "e" && r.top[1][1] === 94611,
+      hint: "Fix the most frequent token first. This one usually follows.",
+    },
+  ];
+
+  // Code runs in a Web Worker, so an endless loop can be stopped.
+  const WORKER_SRC = `
+    const fmt = (v) => {
+      if (typeof v === "string") return v;
+      if (v instanceof Map) return "Map(" + v.size + ")";
+      if (v instanceof Set) return "Set(" + v.size + ")";
+      try { return JSON.stringify(v); } catch (e) { return String(v); }
+    };
+    self.onmessage = (e) => {
+      const lines = [];
+      const print = (...args) => { if (lines.length < ${MAX_LINES}) lines.push(args.map(fmt).join(" ")); };
+      self.console.log = print;
+      let result = null, error = null;
+      try {
+        const fn = new Function("text", "print", e.data.code);
+        const r = fn(e.data.text, print);
+        if (r && typeof r === "object") {
+          result = {
+            totalTokens: r.totalTokens,
+            uniqueTokens: r.uniqueTokens,
+            top: Array.isArray(r.top) ? r.top.slice(0, 10).map((p) => Array.isArray(p) ? [p[0], p[1]] : p) : r.top,
+          };
+        } else {
+          error = "The code must end with: return { totalTokens, uniqueTokens, top }";
+        }
+      } catch (err) {
+        error = (err && err.name ? err.name + ": " + err.message : String(err));
+      }
+      try { self.postMessage({ lines, result, error }); }
+      catch (err) { self.postMessage({ lines, result: null, error: "Could not read the returned values: " + err.message }); }
+    };
+  `;
+  const workerUrl = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
+
+  const $ = (id) => document.getElementById(id);
+  const codeEl = $("code"), outEl = $("out"), runBtn = $("run"), statusEl = $("status");
+  const starter = $("starter").textContent;
+  let text = null;
+
+  codeEl.value = localStorage.getItem(STORAGE_KEY) || starter;
+  codeEl.addEventListener("input", () => localStorage.setItem(STORAGE_KEY, codeEl.value));
+  codeEl.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const { selectionStart: s, selectionEnd: t } = codeEl;
+      codeEl.setRangeText("  ", s, t, "end");
+      localStorage.setItem(STORAGE_KEY, codeEl.value);
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      run();
+    }
+  });
+
+  $("reset").addEventListener("click", () => {
+    if (!confirm("Replace your code with the original starter code?")) return;
+    codeEl.value = starter;
+    localStorage.removeItem(STORAGE_KEY);
+  });
+  runBtn.addEventListener("click", run);
+
+  function renderChecks(result) {
+    const list = $("check-list");
+    list.innerHTML = "";
+    let passed = 0;
+    CHECKS.forEach((c, i) => {
+      let state = "", got = "";
+      if (result) {
+        let ok = false;
+        try { ok = c.pass(result); got = c.got(result); } catch (e) { got = "could not read"; }
+        state = ok ? "ok" : "bad";
+        if (ok) passed++;
+      }
+      const el = document.createElement("div");
+      el.className = "check " + state;
+      el.innerHTML = `
+        <div class="row"><span class="icon">${state === "ok" ? "✓" : state === "bad" ? "✗" : (i + 1)}</span><span class="q"></span></div>
+        ${result ? `<div class="got">your answer: <span></span></div>` : ""}
+        <details><summary>Hint</summary><div></div></details>`;
+      el.querySelector(".q").textContent = c.q;
+      if (result) el.querySelector(".got span").textContent = got;
+      el.querySelector("details div").textContent = c.hint;
+      list.appendChild(el);
+    });
+    $("score").textContent = `${passed} / ${CHECKS.length} checks`;
+    $("bar").style.width = (100 * passed / CHECKS.length) + "%";
+    $("win").classList.toggle("show", passed === CHECKS.length);
+  }
+
+  function run() {
+    if (!text) return;
+    runBtn.disabled = true;
+    statusEl.textContent = "Running…";
+    outEl.textContent = "";
+    const started = performance.now();
+    const worker = new Worker(workerUrl);
+    const timer = setTimeout(() => {
+      worker.terminate();
+      finish();
+      outEl.innerHTML = `<span class="err"></span>`;
+      outEl.firstChild.textContent = `Stopped: the code ran longer than ${TIME_LIMIT_MS / 1000} seconds. Is there an endless loop?`;
+      renderChecks(null);
+    }, TIME_LIMIT_MS);
+    worker.onmessage = (e) => {
+      clearTimeout(timer);
+      worker.terminate();
+      finish(performance.now() - started);
+      const { lines, result, error } = e.data;
+      outEl.textContent = lines.join("\n") + (lines.length >= MAX_LINES ? `\n… output cut at ${MAX_LINES} lines` : "");
+      if (error) {
+        const span = document.createElement("span");
+        span.className = "err";
+        span.textContent = (lines.length ? "\n" : "") + error;
+        outEl.appendChild(span);
+      }
+      renderChecks(result);
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      clearTimeout(timer);
+      worker.terminate();
+      finish();
+      outEl.innerHTML = `<span class="err"></span>`;
+      outEl.firstChild.textContent = "Error: " + (e.message || "the code could not run");
+      renderChecks(null);
+    };
+    worker.postMessage({ code: codeEl.value, text });
+  }
+
+  function finish(ms) {
+    runBtn.disabled = false;
+    statusEl.textContent = ms == null ? "Ready" : `Finished in ${Math.round(ms)} ms`;
+  }
+
+  renderChecks(null);
+  fetch(DATA_URL)
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+    .then((t) => {
+      text = t;
+      runBtn.disabled = false;
+      statusEl.textContent = `Loaded ${t.length.toLocaleString("en-US")} characters`;
+      run();
+    })
+    .catch((e) => { statusEl.textContent = "Could not load the dataset: " + e.message; });
+})();
+</script>
+</body>
+</html>
