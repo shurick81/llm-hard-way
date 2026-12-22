@@ -74,7 +74,7 @@
   textarea#code {
     display: block; width: 100%; min-height: 560px; resize: vertical; border: 0; margin: 0;
     padding: 14px 16px; background: var(--code-bg); color: var(--code-ink);
-    font: 13.5px/1.6 var(--mono); tab-size: 2; outline: none; white-space: pre; overflow: auto;
+    font: 13.5px/1.6 var(--mono); tab-size: 4; outline: none; white-space: pre; overflow: auto;
   }
 
   .checks { padding: 16px 18px; margin-bottom: 16px; }
@@ -118,7 +118,7 @@
       <h2>Mission</h2>
       <p>The program below counts tokens in Tiny Shakespeare, but it has bugs. Fix the code until all four checks turn green.</p>
       <p><strong>Rule:</strong> one character is one token. Spaces, line breaks and punctuation are tokens too, and <code>'A'</code> and <code>'a'</code> are different tokens.</p>
-      <p>Your code gets the whole file as <code>text</code>, can print with <code>print(...)</code>, and must end with <code>return { totalTokens, uniqueTokens, top }</code>, where <code>top</code> lists <code>[token, count]</code> pairs, most frequent first.</p>
+      <p>The code is Python. It gets the whole file as the string <code>text</code> and must leave three variables set when it ends: <code>total_tokens</code>, <code>unique_tokens</code> and <code>top</code>, a list of <code>(token, count)</code> pairs, most frequent first.</p>
     </div>
 
     <div class="card editor-card">
@@ -126,7 +126,7 @@
         <button class="primary" id="run" disabled>▶ Run</button>
         <kbd>Ctrl/⌘ + Enter</kbd>
         <button id="reset">Reset code</button>
-        <span class="status" id="status">Loading Tiny Shakespeare…</span>
+        <span class="status" id="status">Loading Python and Tiny Shakespeare…</span>
       </div>
       <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     </div>
@@ -146,45 +146,49 @@
   </section>
 </main>
 
-<script type="text/plain" id="starter">// Level 01: Counting tokens
-// `text` holds the whole Tiny Shakespeare file.
-// Rule: one character = one token.
+<script type="text/plain" id="starter"># Level 01: Counting tokens
+# `text` holds the whole Tiny Shakespeare file.
+# Rule: one character = one token.
 
-// 1. Split the text into tokens.
-const tokens = text.toLowerCase().split(" ");
+# 1. Split the text into tokens.
+tokens = text.lower().split(" ")
 
-// 2. Vocabulary: the unique tokens, sorted.
-//    A token's position in this list is its ID.
-const vocab = [...new Set(tokens)].sort();
+# 2. Vocabulary: the unique tokens, sorted.
+#    A token's position in this list is its ID.
+vocab = sorted(set(tokens))
 
-// 3. Count how many times each token occurs.
-const counts = new Map();
-for (const token of tokens) {
-  counts.set(token, (counts.get(token) || 0) + 1);
-}
+# 3. Count how many times each token occurs.
+counts = {}
+for token in tokens:
+    counts[token] = counts.get(token, 0) + 1
 
-// 4. Rank the tokens, most frequent first.
-const top = [...counts.entries()].sort((a, b) => a[1] - b[1]);
+# 4. Rank the tokens, most frequent first.
+top = sorted(counts.items(), key=lambda pair: pair[1])
 
-print("total tokens: ", tokens.length);
-print("unique tokens:", vocab.length);
-print("top 5:");
-for (const [token, count] of top.slice(0, 5)) {
-  print("  ", JSON.stringify(token), count);
-}
+print("total tokens: ", len(tokens))
+print("unique tokens:", len(vocab))
+print("top 5:")
+for token, count in top[:5]:
+    print("  ", repr(token), count)
 
-return { totalTokens: tokens.length, uniqueTokens: vocab.length, top };
+# The checks read these three variables.
+total_tokens = len(tokens)
+unique_tokens = len(vocab)
 </script>
 
 <script>
 (() => {
   const DATA_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt";
-  const STORAGE_KEY = "llm-hard-way/level-01/code";
+  const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+  const STORAGE_KEY = "llm-hard-way/level-01/python";
   const TIME_LIMIT_MS = 10000;
   const MAX_LINES = 2000;
 
-  const show = (v) => typeof v === "string" ? JSON.stringify(v) : String(v);
-  const pair = (p) => Array.isArray(p) ? `[${show(p[0])}, ${show(p[1])}]` : show(p);
+  // Show values the way Python's repr() would.
+  const show = (v) => typeof v === "string"
+    ? "'" + v.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n").replace(/\t/g, "\\t") + "'"
+    : v === null || v === undefined ? "None" : String(v);
+  const pair = (p) => Array.isArray(p) ? `(${show(p[0])}, ${show(p[1])})` : show(p);
 
   const CHECKS = [
     {
@@ -201,48 +205,88 @@ return { totalTokens: tokens.length, uniqueTokens: vocab.length, top };
     },
     {
       q: "Which token is the most frequent, and how many times does it occur?",
-      got: (r) => Array.isArray(r.top) ? pair(r.top[0]) : "top is not an array",
+      got: (r) => Array.isArray(r.top) ? pair(r.top[0]) : "top is not a list",
       pass: (r) => Array.isArray(r.top) && Array.isArray(r.top[0]) && r.top[0][0] === " " && r.top[0][1] === 169892,
-      hint: "Look at the sort comparison. Is the ranking really most frequent first? Remember that a space is a token too.",
+      hint: "Look at the sort. Does sorted() put the biggest counts first or last? Remember that a space is a token too.",
     },
     {
       q: "Which token is the second most frequent, and how many times does it occur?",
-      got: (r) => Array.isArray(r.top) ? pair(r.top[1]) : "top is not an array",
+      got: (r) => Array.isArray(r.top) ? pair(r.top[1]) : "top is not a list",
       pass: (r) => Array.isArray(r.top) && Array.isArray(r.top[1]) && r.top[1][0] === "e" && r.top[1][1] === 94611,
       hint: "Fix the most frequent token first. This one usually follows.",
     },
   ];
 
-  // Code runs in a Web Worker, so an endless loop can be stopped.
+  // Python runs in a Web Worker with Pyodide (CPython compiled to WebAssembly).
+  // The worker loads Python once and is reused for every run. If the code runs
+  // too long, the page kills the worker and starts a fresh one.
+  const RUNNER_PY = `
+import json, linecache, sys, traceback
+
+FILE = "<your code>"
+
+class Capture:
+    def __init__(self, limit):
+        self.parts, self.lines, self.limit, self.cut = [], 0, limit, False
+    def write(self, s):
+        if self.cut:
+            return len(s)
+        self.lines += s.count("\\n")
+        if self.lines >= self.limit:
+            self.cut = True
+        self.parts.append(s)
+        return len(s)
+    def flush(self):
+        pass
+
+def as_list(top):
+    if not isinstance(top, (list, tuple)):
+        return repr(top)
+    return [list(p) if isinstance(p, (list, tuple)) else p for p in top[:10]]
+
+def run(code, text, limit):
+    linecache.cache[FILE] = (len(code), None, code.splitlines(True), FILE)
+    ns = {"__name__": "__main__", "text": text}
+    out = Capture(limit)
+    error = None
+    old = sys.stdout, sys.stderr
+    sys.stdout = sys.stderr = out
+    try:
+        exec(compile(code, FILE, "exec"), ns)
+    except BaseException as e:
+        tb = traceback.TracebackException.from_exception(e)
+        tb.stack = traceback.StackSummary.from_list([f for f in tb.stack if f.filename == FILE])
+        error = "".join(tb.format()).rstrip()
+    finally:
+        sys.stdout, sys.stderr = old
+    result = None
+    if error is None:
+        missing = [k for k in ("total_tokens", "unique_tokens", "top") if k not in ns]
+        if missing:
+            error = "The code must set these variables before it ends: " + ", ".join(missing)
+        else:
+            result = {
+                "totalTokens": ns["total_tokens"],
+                "uniqueTokens": ns["unique_tokens"],
+                "top": as_list(ns["top"]),
+            }
+    return json.dumps({"out": "".join(out.parts), "cut": out.cut, "result": result, "error": error}, default=repr)
+`;
   const WORKER_SRC = `
-    const fmt = (v) => {
-      if (typeof v === "string") return v;
-      if (v instanceof Map) return "Map(" + v.size + ")";
-      if (v instanceof Set) return "Set(" + v.size + ")";
-      try { return JSON.stringify(v); } catch (e) { return String(v); }
-    };
-    self.onmessage = (e) => {
-      const lines = [];
-      const print = (...args) => { if (lines.length < ${MAX_LINES}) lines.push(args.map(fmt).join(" ")); };
-      self.console.log = print;
-      let result = null, error = null;
-      try {
-        const fn = new Function("text", "print", e.data.code);
-        const r = fn(e.data.text, print);
-        if (r && typeof r === "object") {
-          result = {
-            totalTokens: r.totalTokens,
-            uniqueTokens: r.uniqueTokens,
-            top: Array.isArray(r.top) ? r.top.slice(0, 10).map((p) => Array.isArray(p) ? [p[0], p[1]] : p) : r.top,
-          };
-        } else {
-          error = "The code must end with: return { totalTokens, uniqueTokens, top }";
-        }
-      } catch (err) {
-        error = (err && err.name ? err.name + ": " + err.message : String(err));
-      }
-      try { self.postMessage({ lines, result, error }); }
-      catch (err) { self.postMessage({ lines, result: null, error: "Could not read the returned values: " + err.message }); }
+    import { loadPyodide } from ${JSON.stringify(PYODIDE_URL + "pyodide.mjs")};
+    const ready = (async () => {
+      const py = await loadPyodide({ indexURL: ${JSON.stringify(PYODIDE_URL)} });
+      py.runPython(${JSON.stringify(RUNNER_PY)});
+      return py.globals.get("run");
+    })();
+    ready.then(
+      () => self.postMessage({ type: "ready" }),
+      (err) => self.postMessage({ type: "failed", message: String(err && err.message || err) })
+    );
+    self.onmessage = async (e) => {
+      const run = await ready;
+      const reply = JSON.parse(run(e.data.code, e.data.text, ${MAX_LINES}));
+      self.postMessage({ type: "done", ...reply });
     };
   `;
   const workerUrl = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
@@ -250,7 +294,7 @@ return { totalTokens: tokens.length, uniqueTokens: vocab.length, top };
   const $ = (id) => document.getElementById(id);
   const codeEl = $("code"), outEl = $("out"), runBtn = $("run"), statusEl = $("status");
   const starter = $("starter").textContent;
-  let text = null;
+  let text = null, worker = null, pyReady = false, running = false, autoRan = false;
 
   codeEl.value = localStorage.getItem(STORAGE_KEY) || starter;
   codeEl.addEventListener("input", () => localStorage.setItem(STORAGE_KEY, codeEl.value));
@@ -258,7 +302,7 @@ return { totalTokens: tokens.length, uniqueTokens: vocab.length, top };
     if (e.key === "Tab") {
       e.preventDefault();
       const { selectionStart: s, selectionEnd: t } = codeEl;
-      codeEl.setRangeText("  ", s, t, "end");
+      codeEl.setRangeText("    ", s, t, "end");
       localStorage.setItem(STORAGE_KEY, codeEl.value);
     } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -301,59 +345,81 @@ return { totalTokens: tokens.length, uniqueTokens: vocab.length, top };
     $("win").classList.toggle("show", passed === CHECKS.length);
   }
 
+  function startWorker() {
+    pyReady = false;
+    updateButton();
+    worker = new Worker(workerUrl, { type: "module" });
+    worker.onmessage = (e) => {
+      if (e.data.type === "ready") {
+        pyReady = true;
+        updateButton();
+        if (text) statusEl.textContent = "Ready";
+        autoRun();
+      } else if (e.data.type === "failed") {
+        statusEl.textContent = "Could not start Python: " + e.data.message;
+      }
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      statusEl.textContent = "Could not start Python: " + (e.message || "the worker failed to load");
+    };
+  }
+
+  // Run the code once on first load, so the checks show where things stand.
+  function autoRun() {
+    if (autoRan || !text || !pyReady) return;
+    autoRan = true;
+    run();
+  }
+
+  function updateButton() {
+    runBtn.disabled = !(text && pyReady) || running;
+  }
+
   function run() {
-    if (!text) return;
-    runBtn.disabled = true;
+    if (!text || !pyReady || running) return;
+    running = true;
+    updateButton();
     statusEl.textContent = "Running…";
     outEl.textContent = "";
     const started = performance.now();
-    const worker = new Worker(workerUrl);
     const timer = setTimeout(() => {
       worker.terminate();
-      finish();
+      running = false;
       outEl.innerHTML = `<span class="err"></span>`;
       outEl.firstChild.textContent = `Stopped: the code ran longer than ${TIME_LIMIT_MS / 1000} seconds. Is there an endless loop?`;
       renderChecks(null);
+      statusEl.textContent = "Restarting Python…";
+      startWorker();
     }, TIME_LIMIT_MS);
     worker.onmessage = (e) => {
+      if (e.data.type !== "done") return;
       clearTimeout(timer);
-      worker.terminate();
-      finish(performance.now() - started);
-      const { lines, result, error } = e.data;
-      outEl.textContent = lines.join("\n") + (lines.length >= MAX_LINES ? `\n… output cut at ${MAX_LINES} lines` : "");
+      running = false;
+      updateButton();
+      statusEl.textContent = `Finished in ${Math.round(performance.now() - started)} ms`;
+      const { out, cut, result, error } = e.data;
+      outEl.textContent = out + (cut ? `\n… output cut at ${MAX_LINES} lines` : "");
       if (error) {
         const span = document.createElement("span");
         span.className = "err";
-        span.textContent = (lines.length ? "\n" : "") + error;
+        span.textContent = (out && !out.endsWith("\n") ? "\n" : "") + error;
         outEl.appendChild(span);
       }
       renderChecks(result);
     };
-    worker.onerror = (e) => {
-      e.preventDefault();
-      clearTimeout(timer);
-      worker.terminate();
-      finish();
-      outEl.innerHTML = `<span class="err"></span>`;
-      outEl.firstChild.textContent = "Error: " + (e.message || "the code could not run");
-      renderChecks(null);
-    };
     worker.postMessage({ code: codeEl.value, text });
   }
 
-  function finish(ms) {
-    runBtn.disabled = false;
-    statusEl.textContent = ms == null ? "Ready" : `Finished in ${Math.round(ms)} ms`;
-  }
-
   renderChecks(null);
+  startWorker();
   fetch(DATA_URL)
     .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
     .then((t) => {
       text = t;
-      runBtn.disabled = false;
-      statusEl.textContent = `Loaded ${t.length.toLocaleString("en-US")} characters`;
-      run();
+      updateButton();
+      statusEl.textContent = pyReady ? "Ready" : "Loading Python…";
+      autoRun();
     })
     .catch((e) => { statusEl.textContent = "Could not load the dataset: " + e.message; });
 })();
