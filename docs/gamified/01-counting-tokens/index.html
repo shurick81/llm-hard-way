@@ -150,8 +150,11 @@
 # `text` holds the whole Tiny Shakespeare file.
 # Rule: one character = one token.
 
-# 1. Split the text into tokens.
-tokens = text.lower().split(" ")
+# 1. Split the text into tokens, one per character.
+tokens = []
+for ch in text.lower():
+    if ch != " ":
+        tokens.append(ch)
 
 # 2. Vocabulary: the unique tokens, sorted.
 #    A token's position in this list is its ID.
@@ -195,7 +198,7 @@ unique_tokens = len(vocab)
       q: "How many tokens are there in total?",
       got: (r) => show(r.totalTokens),
       pass: (r) => r.totalTokens === 1115394,
-      hint: "Are you counting characters or words? With one character per token, the total is the length of the text.",
+      hint: "Does the code keep every character? Spaces are tokens too, so the total is the length of the text.",
     },
     {
       q: "How many unique tokens are there?",
