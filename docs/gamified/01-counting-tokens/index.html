@@ -58,6 +58,7 @@
   .brief { padding: 16px 18px; margin-bottom: 16px; }
   .brief p { margin: 0 0 8px; }
   .brief p:last-child { margin-bottom: 0; }
+  .brief a { color: var(--accent); }
   code { font-family: var(--mono); font-size: 13px; background: var(--wait-bg); padding: 1px 5px; border-radius: 4px; }
 
   .editor-card { overflow: hidden; }
@@ -116,7 +117,7 @@
   <section>
     <div class="card brief">
       <h2>Mission</h2>
-      <p>The program below counts tokens in Tiny Shakespeare, but it has bugs. Fix the code until all four checks turn green.</p>
+      <p>The program below counts tokens in <a href="https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt" target="_blank" rel="noopener">Tiny Shakespeare</a> (about 1 MB of plain text), but it has bugs. Fix the code until all four checks turn green.</p>
       <p><strong>Rule:</strong> one character is one token. Spaces, line breaks and punctuation are tokens too, and <code>'A'</code> and <code>'a'</code> are different tokens.</p>
       <p>The code is Python. It gets the whole file as the string <code>text</code> and must leave three variables set when it ends: <code>total_tokens</code>, <code>unique_tokens</code> and <code>top</code>, a list of <code>(token, count)</code> pairs, most frequent first.</p>
     </div>
