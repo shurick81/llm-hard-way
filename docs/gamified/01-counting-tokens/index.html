@@ -52,6 +52,40 @@
   }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
 
+  /* Goal animation */
+  .demo-wrap { max-width: 1400px; margin: 0 auto; padding: 20px 24px 0; }
+  .demo { padding: 16px 18px 18px; }
+  .demo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .demo-head h2 { margin: 0; }
+  .demo-caption { font-weight: 600; min-height: 1.5em; transition: opacity .25s; }
+  .demo-head button { margin-left: auto; padding: 4px 12px; font-size: 13px; }
+  .demo-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; align-items: end; }
+  @media (max-width: 900px) { .demo-stage { grid-template-columns: 1fr; } }
+  .demo-text { display: flex; flex-wrap: wrap; gap: 0; min-height: 44px; margin-bottom: 22px; transition: gap .6s; }
+  .demo-text.split { gap: 6px; }
+  .tile {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 13px; height: 34px;
+    font: 22px/1 var(--mono); color: var(--ink); border: 1.5px solid transparent; border-radius: 6px;
+    transition: min-width .6s, padding .6s, border-color .6s, background .6s, opacity .3s, transform .2s;
+  }
+  .demo-text.split .tile { min-width: 32px; border-color: var(--line); background: var(--panel); }
+  .tile.ws { color: var(--muted); }
+  .tile.active { border-color: var(--accent); background: #e8ecff; transform: translateY(-4px); }
+  .tile.done { opacity: .35; }
+  .tile.fly { position: absolute; z-index: 2; margin: 0; pointer-events: none; border-color: var(--accent); background: #e8ecff; min-width: 32px; }
+  .demo-bins { display: flex; align-items: flex-end; gap: 8px; min-height: 150px; }
+  .bin { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 40px; animation: bin-in .3s ease-out; }
+  @keyframes bin-in { from { opacity: 0; } }
+  .bin .n { font: 600 13px var(--mono); color: var(--muted); }
+  .bin .bar { width: 28px; height: 0; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .8; transition: height .25s; }
+  .bin.top .bar { background: var(--ok); }
+  .bin .tile { min-width: 32px; border-color: var(--line); background: var(--panel); font-size: 18px; height: 30px; }
+  pre.demo-out {
+    margin: 0; min-height: 150px; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink);
+    font: 13px/1.5 var(--mono); white-space: pre; overflow: hidden;
+  }
+  pre.demo-out .dim { color: #8a8a85; }
+
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
 
@@ -73,7 +107,7 @@
   kbd { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 
   textarea#code {
-    display: block; width: 100%; min-height: 440px; resize: vertical; border: 0; margin: 0;
+    display: block; width: 100%; min-height: 550px; resize: vertical; border: 0; margin: 0;
     padding: 14px 16px; background: var(--code-bg); color: var(--code-ink);
     font: 13.5px/1.6 var(--mono); tab-size: 4; outline: none; white-space: pre; overflow: auto;
   }
@@ -121,6 +155,23 @@
   <a href="../../conventional/01-counting-tokens/">Conventional version</a>
   <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
 </header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="What your code should do">
+    <div class="demo-head">
+      <h2>The goal</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <div class="demo-stage" id="demo-stage">
+      <div>
+        <div class="demo-text" id="demo-text"></div>
+        <div class="demo-bins" id="demo-bins"></div>
+      </div>
+      <pre class="demo-out" id="demo-out"><span class="dim"># output for this fragment</span></pre>
+    </div>
+  </section>
+</div>
 
 <main>
   <section>
@@ -466,6 +517,126 @@ def run(code, output_code, text, limit):
       autoRun();
     })
     .catch((e) => { statusEl.textContent = "Could not load the dataset: " + e.message; });
+})();
+</script>
+<script>
+// The goal animation: split a fragment into character tokens, count them, rank them.
+(() => {
+  const FRAGMENT = "Before we proceed";
+  const stage = document.getElementById("demo-stage");
+  const textEl = document.getElementById("demo-text");
+  const binsEl = document.getElementById("demo-bins");
+  const outEl = document.getElementById("demo-out");
+  const captionEl = document.getElementById("demo-caption");
+  const replayBtn = document.getElementById("demo-replay");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const label = (ch) => ch === " " ? "␣" : ch === "\n" ? "↵" : ch;
+  const repr = (ch) => "'" + ch.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n") + "'";
+  let runId = 0;
+
+  const sleep = (ms, id) => new Promise((resolve, reject) =>
+    setTimeout(() => id === runId ? resolve() : reject("cancelled"), reduced ? 0 : ms));
+
+  function caption(text) { captionEl.textContent = text; }
+
+  function makeTile(ch) {
+    const t = document.createElement("span");
+    t.className = "tile" + (ch === " " ? " ws" : "");
+    t.textContent = ch === " " ? "\u00a0" : ch;
+    return t;
+  }
+
+  function stageRect(el) {
+    const a = el.getBoundingClientRect(), b = stage.getBoundingClientRect();
+    return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
+  }
+
+  async function play() {
+    const id = ++runId;
+    textEl.className = "demo-text";
+    textEl.innerHTML = binsEl.innerHTML = "";
+    stage.querySelectorAll(".fly").forEach((f) => f.remove());
+    outEl.innerHTML = `<span class="dim"># output for this fragment</span>`;
+    const tiles = [...FRAGMENT].map((ch) => textEl.appendChild(makeTile(ch)));
+
+    caption("1 · Take a piece of the text");
+    await sleep(1600, id);
+
+    caption(`2 · Split it into tokens, one character each: ${tiles.length} tokens. The space is a token too.`);
+    textEl.classList.add("split");
+    tiles.forEach((t, i) => { if (FRAGMENT[i] === " ") t.textContent = "␣"; });
+    await sleep(2200, id);
+
+    caption("3 · Count how many times each token occurs");
+    const bins = new Map();
+    for (let i = 0; i < tiles.length; i++) {
+      const ch = FRAGMENT[i], tile = tiles[i];
+      const step = i < 4 ? 650 : 280;
+      tile.classList.add("active");
+      let bin = bins.get(ch);
+      if (!bin) {
+        const el = document.createElement("div");
+        el.className = "bin";
+        el.innerHTML = `<span class="n">0</span><div class="bar"></div>`;
+        const t = makeTile(ch);
+        t.textContent = label(ch);
+        el.appendChild(t);
+        binsEl.appendChild(el);
+        bin = { ch, el, count: 0 };
+        bins.set(ch, bin);
+      }
+      if (!reduced) {
+        const from = stageRect(tile), to = stageRect(bin.el.querySelector(".tile"));
+        const fly = makeTile(ch);
+        fly.textContent = label(ch);
+        fly.classList.add("fly");
+        Object.assign(fly.style, { left: from.x + "px", top: from.y + "px", width: from.w + "px" });
+        stage.appendChild(fly);
+        const anim = fly.animate(
+          [{ transform: "translate(0, 0)" }, { transform: `translate(${to.x - from.x}px, ${to.y - from.y}px)` }],
+          { duration: step * 0.8, easing: "cubic-bezier(.4, 0, .2, 1)" });
+        await anim.finished.catch(() => {});
+        fly.remove();
+        if (id !== runId) return;
+      }
+      bin.count++;
+      bin.el.querySelector(".n").textContent = bin.count;
+      bin.el.querySelector(".bar").style.height = bin.count * 16 + "px";
+      tile.classList.remove("active");
+      tile.classList.add("done");
+      await sleep(step * 0.2, id);
+    }
+    await sleep(1200, id);
+
+    caption("4 · Rank them, most frequent first");
+    const ranked = [...bins.values()].sort((a, b) => b.count - a.count);
+    const before = new Map(ranked.map((b) => [b, b.el.getBoundingClientRect().left]));
+    ranked.forEach((b) => binsEl.appendChild(b.el));
+    if (!reduced) {
+      ranked.forEach((b) => {
+        const dx = before.get(b) - b.el.getBoundingClientRect().left;
+        if (dx) b.el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 900, easing: "cubic-bezier(.4, 0, .2, 1)" });
+      });
+    }
+    ranked[0].el.classList.add("top");
+    await sleep(1600, id);
+
+    caption("5 · Report the numbers. Your code does the same for the whole file.");
+    const lines = [
+      `total tokens:  ${tiles.length}`,
+      `unique tokens: ${bins.size}`,
+      "top 5:",
+      ...ranked.slice(0, 5).map((b) => `   ${repr(b.ch)} ${b.count}`),
+    ];
+    outEl.textContent = "";
+    for (const line of lines) {
+      outEl.textContent += line + "\n";
+      await sleep(250, id);
+    }
+  }
+
+  replayBtn.addEventListener("click", () => play().catch(() => {}));
+  play().catch(() => {});
 })();
 </script>
 </body>
