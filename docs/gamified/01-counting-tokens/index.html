@@ -4,61 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Level 01: Counting Tokens · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css">
 <style>
-  :root {
-    --bg: #f6f5f1;
-    --panel: #ffffff;
-    --ink: #1d1d1b;
-    --muted: #6b6a64;
-    --line: #e2e0d8;
-    --code-bg: #1e1f22;
-    --code-ink: #e6e6e3;
-    --accent: #3d5afe;
-    --ok: #1b8a4b;
-    --ok-bg: #e7f5ec;
-    --bad: #b3261e;
-    --bad-bg: #fbeceb;
-    --wait-bg: #f0efea;
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: var(--bg);
-    color: var(--ink);
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 14px 24px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel);
-  }
-  header a { color: var(--muted); text-decoration: none; font-size: 14px; }
-  header h1 { font-size: 18px; margin: 0; }
-  .progress { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
-  .bar { width: 140px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
-  .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .4s; }
-
-  main {
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-    gap: 20px;
-    padding: 20px 24px 32px;
-    max-width: 1400px;
-    margin: 0 auto;
-  }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-
-  /* Goal animation */
-  .demo-wrap { max-width: 1400px; margin: 0 auto; padding: 20px 24px 0; }
-  .demo { padding: 16px 18px 18px; }
-  .demo-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-  .demo-head h2 { margin: 0; }
-  .demo-caption { font-weight: 600; min-height: 1.5em; transition: opacity .25s; }
-  .demo-head button { margin-left: auto; padding: 4px 12px; font-size: 13px; }
+  /* Goal animation stage */
   .demo-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; align-items: end; }
   @media (max-width: 900px) { .demo-stage { grid-template-columns: 1fr; } }
   .demo-text { display: flex; flex-wrap: wrap; gap: 0; min-height: 44px; margin-bottom: 22px; transition: gap .6s; }
@@ -80,71 +28,6 @@
   .bin .bar { width: 28px; height: 0; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .8; transition: height .25s; }
   .bin.top .bar { background: var(--ok); }
   .bin .tile { min-width: 32px; border-color: var(--line); background: var(--panel); font-size: 18px; height: 30px; }
-  pre.demo-out {
-    margin: 0; min-height: 150px; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink);
-    font: 13px/1.5 var(--mono); white-space: pre; overflow: hidden;
-  }
-  pre.demo-out .dim { color: #8a8a85; }
-
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
-
-  .brief { padding: 16px 18px; margin-bottom: 16px; }
-  .brief p { margin: 0 0 8px; }
-  .brief p:last-child { margin-bottom: 0; }
-  .brief a { color: var(--accent); }
-  code { font-family: var(--mono); font-size: 13px; background: var(--wait-bg); padding: 1px 5px; border-radius: 4px; }
-
-  .editor-card { overflow: hidden; }
-  .toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-  .toolbar .status { margin-left: auto; font-size: 13px; color: var(--muted); }
-  button {
-    font: inherit; font-size: 14px; border-radius: 7px; padding: 6px 14px; cursor: pointer;
-    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-  }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  kbd { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-
-  textarea#code {
-    display: block; width: 100%; min-height: 550px; resize: vertical; border: 0; margin: 0;
-    padding: 14px 16px; background: var(--code-bg); color: var(--code-ink);
-    font: 13.5px/1.6 var(--mono); tab-size: 4; outline: none; white-space: pre; overflow: auto;
-  }
-  .locked-bar {
-    display: flex; align-items: baseline; gap: 8px; padding: 8px 16px; font-size: 13px; color: var(--muted);
-    background: var(--wait-bg); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  }
-  .locked-bar strong { color: var(--ink); }
-  pre#locked {
-    margin: 0; padding: 14px 16px; background: #2a2b2f; color: #a9a9a4;
-    font: 13.5px/1.6 var(--mono); tab-size: 4; white-space: pre; overflow: auto; user-select: text;
-  }
-
-  .checks { padding: 16px 18px; margin-bottom: 16px; }
-  .check { border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: var(--wait-bg); }
-  .check:last-of-type { margin-bottom: 0; }
-  .check.ok { background: var(--ok-bg); }
-  .check.bad { background: var(--bad-bg); }
-  .check .row { display: flex; gap: 10px; align-items: baseline; }
-  .check .icon { width: 18px; flex: none; font-weight: 700; }
-  .check.ok .icon { color: var(--ok); }
-  .check.bad .icon { color: var(--bad); }
-  .check .q { font-weight: 600; }
-  .check .got { font-family: var(--mono); font-size: 13px; color: var(--muted); margin: 4px 0 0 28px; word-break: break-all; }
-  .check details { margin: 4px 0 0 28px; font-size: 14px; }
-  .check summary { cursor: pointer; color: var(--accent); }
-  .check.ok details { display: none; }
-
-  .win { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--ok); color: #fff; font-weight: 600; }
-  .win.show { display: block; }
-
-  .output { padding: 16px 18px; }
-  pre#out {
-    margin: 0; min-height: 160px; max-height: 360px; overflow: auto; padding: 12px 14px; border-radius: 8px;
-    background: var(--code-bg); color: var(--code-ink); font: 13px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all;
-  }
-  pre#out .err { color: #ff8a80; }
 </style>
 </head>
 <body>
@@ -239,23 +122,12 @@ for token, count in top[:5]:
     print("  ", repr(token), count)
 </script>
 
+<script src="../../assets/level.js"></script>
 <script>
 (() => {
-  const DATA_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt";
-  const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
-  const STORAGE_KEY = "llm-hard-way/level-01/python-v2";
-  const TIME_LIMIT_MS = 10000;
-  const MAX_LINES = 2000;
-
-  // Show values the way Python's repr() would.
-  const show = (v) => typeof v === "string"
-    ? "'" + v.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n").replace(/\t/g, "\\t") + "'"
-    : v === null || v === undefined ? "None" : String(v);
-  const pair = (p) => Array.isArray(p) ? `(${show(p[0])}, ${show(p[1])})` : show(p);
-
   const TOP5 = [[" ", 169892], ["e", 94611], ["t", 67009], ["o", 65798], ["a", 55507]];
 
-  const CHECKS = [
+  const checks = [
     {
       q: "How many tokens are there in total?",
       got: (r) => r.totalTokens ?? "nothing printed",
@@ -270,56 +142,26 @@ for token, count in top[:5]:
     },
     {
       q: "Which token is the most frequent, and how many times does it occur?",
-      got: (r) => r.top[0] ? pair(r.top[0]) : "nothing printed",
+      got: (r) => r.top[0] ? Level.repr(r.top[0]) : "nothing printed",
       pass: (r) => Array.isArray(r.top[0]) && r.top[0][0] === " " && r.top[0][1] === 169892,
       hint: "Look at the sort. Does sorted() put the biggest counts first or last? Remember that a space is a token too.",
     },
     {
       q: "Which token is the second most frequent, and how many times does it occur?",
-      got: (r) => r.top[1] ? pair(r.top[1]) : "nothing printed",
+      got: (r) => r.top[1] ? Level.repr(r.top[1]) : "nothing printed",
       pass: (r) => Array.isArray(r.top[1]) && r.top[1][0] === "e" && r.top[1][1] === 94611,
       hint: "Fix the most frequent token first. This one usually follows.",
     },
     {
       q: "Are all five printed top tokens right, in order?",
-      got: (r) => r.top.length ? r.top.map(pair).join(", ") : "nothing printed",
+      got: (r) => r.top.length ? r.top.map(Level.repr).join(", ") : "nothing printed",
       pass: (r) => r.top.length === TOP5.length && TOP5.every(([t, c], i) => r.top[i][0] === t && r.top[i][1] === c),
       hint: "top must hold every token with its count, sorted from most to least frequent, so the output code can print five of them.",
     },
   ];
 
-  // Python runs in a Web Worker with Pyodide (CPython compiled to WebAssembly).
-  // The worker loads Python once and is reused for every run. If the code runs
-  // too long, the page kills the worker and starts a fresh one.
-  const RUNNER_PY = `
-import ast, json, linecache, sys, traceback
-
-FILE, OUTPUT_FILE = "<your code>", "<output code>"
-
-class Capture:
-    def __init__(self, limit, tee=None):
-        self.parts, self.lines, self.limit, self.cut, self.tee = [], 0, limit, False, tee
-    def write(self, s):
-        if self.tee:
-            self.tee.write(s)
-        if self.cut:
-            return len(s)
-        self.lines += s.count("\\n")
-        if self.lines >= self.limit:
-            self.cut = True
-        self.parts.append(s)
-        return len(s)
-    def flush(self):
-        pass
-
-def number(s):
-    s = s.strip()
-    try:
-        return int(s)
-    except ValueError:
-        return s
-
-# Read the answers back from what the output code printed.
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
 def parse(printed):
     result = {"totalTokens": None, "uniqueTokens": None, "top": []}
     in_top = False
@@ -338,185 +180,17 @@ def parse(printed):
                 pass
             result["top"].append([token, number(count)])
     return result
-
-def execute(code, filename, ns):
-    linecache.cache[filename] = (len(code), None, code.splitlines(True), filename)
-    try:
-        exec(compile(code, filename, "exec"), ns)
-    except BaseException as e:
-        tb = traceback.TracebackException.from_exception(e)
-        tb.stack = traceback.StackSummary.from_list([f for f in tb.stack if f.filename in (FILE, OUTPUT_FILE)])
-        return "".join(tb.format()).rstrip()
-    return None
-
-def run(code, output_code, text, limit):
-    ns = {"__name__": "__main__", "text": text}
-    out = Capture(limit)
-    printed = Capture(limit, tee=out)
-    old = sys.stdout, sys.stderr
-    sys.stdout = sys.stderr = out
-    try:
-        error = execute(code, FILE, ns)
-        if error is None:
-            sys.stdout = sys.stderr = printed
-            error = execute(output_code, OUTPUT_FILE, ns)
-    finally:
-        sys.stdout, sys.stderr = old
-    result = None if error else parse("".join(printed.parts))
-    return json.dumps({"out": "".join(out.parts), "cut": out.cut, "result": result, "error": error}, default=repr)
 `;
-  const WORKER_SRC = `
-    import { loadPyodide } from ${JSON.stringify(PYODIDE_URL + "pyodide.mjs")};
-    const ready = (async () => {
-      const py = await loadPyodide({ indexURL: ${JSON.stringify(PYODIDE_URL)} });
-      py.runPython(${JSON.stringify(RUNNER_PY)});
-      return py.globals.get("run");
-    })();
-    ready.then(
-      () => self.postMessage({ type: "ready" }),
-      (err) => self.postMessage({ type: "failed", message: String(err && err.message || err) })
-    );
-    self.onmessage = async (e) => {
-      const run = await ready;
-      const reply = JSON.parse(run(e.data.code, e.data.outputCode, e.data.text, ${MAX_LINES}));
-      self.postMessage({ type: "done", ...reply });
-    };
-  `;
-  const workerUrl = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
 
-  const $ = (id) => document.getElementById(id);
-  const codeEl = $("code"), outEl = $("out"), runBtn = $("run"), statusEl = $("status");
-  const starter = $("starter").textContent;
-  const outputCode = $("output-code").textContent;
-  $("locked").textContent = outputCode.trimEnd();
-  let text = null, worker = null, pyReady = false, running = false, autoRan = false;
-
-  codeEl.value = localStorage.getItem(STORAGE_KEY) || starter;
-  codeEl.addEventListener("input", () => localStorage.setItem(STORAGE_KEY, codeEl.value));
-  codeEl.addEventListener("keydown", (e) => {
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const { selectionStart: s, selectionEnd: t } = codeEl;
-      codeEl.setRangeText("    ", s, t, "end");
-      localStorage.setItem(STORAGE_KEY, codeEl.value);
-    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      run();
-    }
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt",
+    dataBytes: 1115394,
+    dataName: "Tiny Shakespeare",
+    storageKey: "llm-hard-way/level-01/python-v2",
+    timeLimitMs: 10000,
+    parsePy,
+    checks,
   });
-
-  $("reset").addEventListener("click", () => {
-    if (!confirm("Replace your code with the original starter code?")) return;
-    codeEl.value = starter;
-    localStorage.removeItem(STORAGE_KEY);
-  });
-  runBtn.addEventListener("click", run);
-
-  function renderChecks(result) {
-    const list = $("check-list");
-    list.innerHTML = "";
-    let passed = 0;
-    CHECKS.forEach((c, i) => {
-      let state = "", got = "";
-      if (result) {
-        let ok = false;
-        try { ok = c.pass(result); got = c.got(result); } catch (e) { got = "could not read"; }
-        state = ok ? "ok" : "bad";
-        if (ok) passed++;
-      }
-      const el = document.createElement("div");
-      el.className = "check " + state;
-      el.innerHTML = `
-        <div class="row"><span class="icon">${state === "ok" ? "✓" : state === "bad" ? "✗" : (i + 1)}</span><span class="q"></span></div>
-        ${result ? `<div class="got">your answer: <span></span></div>` : ""}
-        <details><summary>Hint</summary><div></div></details>`;
-      el.querySelector(".q").textContent = c.q;
-      if (result) el.querySelector(".got span").textContent = got;
-      el.querySelector("details div").textContent = c.hint;
-      list.appendChild(el);
-    });
-    $("score").textContent = `${passed} / ${CHECKS.length} checks`;
-    $("bar").style.width = (100 * passed / CHECKS.length) + "%";
-    $("win").classList.toggle("show", passed === CHECKS.length);
-  }
-
-  function startWorker() {
-    pyReady = false;
-    updateButton();
-    worker = new Worker(workerUrl, { type: "module" });
-    worker.onmessage = (e) => {
-      if (e.data.type === "ready") {
-        pyReady = true;
-        updateButton();
-        if (text) statusEl.textContent = "Ready";
-        autoRun();
-      } else if (e.data.type === "failed") {
-        statusEl.textContent = "Could not start Python: " + e.data.message;
-      }
-    };
-    worker.onerror = (e) => {
-      e.preventDefault();
-      statusEl.textContent = "Could not start Python: " + (e.message || "the worker failed to load");
-    };
-  }
-
-  // Run the code once on first load, so the checks show where things stand.
-  function autoRun() {
-    if (autoRan || !text || !pyReady) return;
-    autoRan = true;
-    run();
-  }
-
-  function updateButton() {
-    runBtn.disabled = !(text && pyReady) || running;
-  }
-
-  function run() {
-    if (!text || !pyReady || running) return;
-    running = true;
-    updateButton();
-    statusEl.textContent = "Running…";
-    outEl.textContent = "";
-    const started = performance.now();
-    const timer = setTimeout(() => {
-      worker.terminate();
-      running = false;
-      outEl.innerHTML = `<span class="err"></span>`;
-      outEl.firstChild.textContent = `Stopped: the code ran longer than ${TIME_LIMIT_MS / 1000} seconds. Is there an endless loop?`;
-      renderChecks(null);
-      statusEl.textContent = "Restarting Python…";
-      startWorker();
-    }, TIME_LIMIT_MS);
-    worker.onmessage = (e) => {
-      if (e.data.type !== "done") return;
-      clearTimeout(timer);
-      running = false;
-      updateButton();
-      statusEl.textContent = `Finished in ${Math.round(performance.now() - started)} ms`;
-      const { out, cut, result, error } = e.data;
-      outEl.textContent = out + (cut ? `\n… output cut at ${MAX_LINES} lines` : "");
-      if (error) {
-        const span = document.createElement("span");
-        span.className = "err";
-        span.textContent = (out && !out.endsWith("\n") ? "\n" : "") + error;
-        outEl.appendChild(span);
-      }
-      renderChecks(result);
-    };
-    worker.postMessage({ code: codeEl.value, outputCode, text });
-  }
-
-  renderChecks(null);
-  startWorker();
-  fetch(DATA_URL)
-    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-    .then((t) => {
-      text = t;
-      updateButton();
-      statusEl.textContent = pyReady ? "Ready" : "Loading Python…";
-      autoRun();
-    })
-    .catch((e) => { statusEl.textContent = "Could not load the dataset: " + e.message; });
 })();
 </script>
 <script>
@@ -527,17 +201,8 @@ def run(code, output_code, text, limit):
   const textEl = document.getElementById("demo-text");
   const binsEl = document.getElementById("demo-bins");
   const outEl = document.getElementById("demo-out");
-  const captionEl = document.getElementById("demo-caption");
-  const replayBtn = document.getElementById("demo-replay");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const label = (ch) => ch === " " ? "␣" : ch === "\n" ? "↵" : ch;
   const repr = (ch) => "'" + ch.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n") + "'";
-  let runId = 0;
-
-  const sleep = (ms, id) => new Promise((resolve, reject) =>
-    setTimeout(() => id === runId ? resolve() : reject("cancelled"), reduced ? 0 : ms));
-
-  function caption(text) { captionEl.textContent = text; }
 
   function makeTile(ch) {
     const t = document.createElement("span");
@@ -551,8 +216,7 @@ def run(code, output_code, text, limit):
     return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
   }
 
-  async function play() {
-    const id = ++runId;
+  Level.demo(async ({ sleep, caption, alive, reduced }) => {
     textEl.className = "demo-text";
     textEl.innerHTML = binsEl.innerHTML = "";
     stage.querySelectorAll(".fly").forEach((f) => f.remove());
@@ -560,12 +224,12 @@ def run(code, output_code, text, limit):
     const tiles = [...FRAGMENT].map((ch) => textEl.appendChild(makeTile(ch)));
 
     caption("1 · Take a piece of the text");
-    await sleep(1600, id);
+    await sleep(1600);
 
     caption(`2 · Split it into tokens, one character each: ${tiles.length} tokens. The space is a token too.`);
     textEl.classList.add("split");
     tiles.forEach((t, i) => { if (FRAGMENT[i] === " ") t.textContent = "␣"; });
-    await sleep(2200, id);
+    await sleep(2200);
 
     caption("3 · Count how many times each token occurs");
     const bins = new Map();
@@ -597,16 +261,16 @@ def run(code, output_code, text, limit):
           { duration: step * 0.8, easing: "cubic-bezier(.4, 0, .2, 1)" });
         await anim.finished.catch(() => {});
         fly.remove();
-        if (id !== runId) return;
+        if (!alive()) return;
       }
       bin.count++;
       bin.el.querySelector(".n").textContent = bin.count;
       bin.el.querySelector(".bar").style.height = bin.count * 16 + "px";
       tile.classList.remove("active");
       tile.classList.add("done");
-      await sleep(step * 0.2, id);
+      await sleep(step * 0.2);
     }
-    await sleep(1200, id);
+    await sleep(1200);
 
     caption("4 · Rank them, most frequent first");
     const ranked = [...bins.values()].sort((a, b) => b.count - a.count);
@@ -619,7 +283,7 @@ def run(code, output_code, text, limit):
       });
     }
     ranked[0].el.classList.add("top");
-    await sleep(1600, id);
+    await sleep(1600);
 
     caption("5 · Report the numbers. Your code does the same for the whole file.");
     const lines = [
@@ -631,12 +295,9 @@ def run(code, output_code, text, limit):
     outEl.textContent = "";
     for (const line of lines) {
       outEl.textContent += line + "\n";
-      await sleep(250, id);
+      await sleep(250);
     }
-  }
-
-  replayBtn.addEventListener("click", () => play().catch(() => {}));
-  play().catch(() => {});
+  });
 })();
 </script>
 </body>

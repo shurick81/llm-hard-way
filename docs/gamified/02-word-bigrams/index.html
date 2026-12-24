@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 02: Word Bigrams · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css">
+<style>
+  /* Goal animation stage */
+  .demo-stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .demo-stage { grid-template-columns: 1fr; } }
+  .demo-text { display: flex; flex-wrap: wrap; align-items: center; gap: 0; min-height: 44px; margin-bottom: 18px; transition: gap .6s; }
+  .demo-text.split { gap: 6px; }
+  .demo-text .sp { display: inline-block; width: 11px; transition: width .6s; }
+  .demo-text.split .sp { width: 0; }
+  .tile {
+    display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0;
+    font: 20px/1 var(--mono); color: var(--ink); border: 1.5px solid transparent; border-radius: 6px;
+    transition: padding .6s, border-color .4s, background .4s, opacity .3s, transform .2s;
+  }
+  .demo-text.split .tile { padding: 0 8px; border-color: var(--line); background: var(--panel); }
+  .demo-text.split .tile.active { border-color: var(--accent); background: #e8ecff; transform: translateY(-4px); }
+  .demo-text.split .tile.focus { border-color: var(--ok); background: var(--ok-bg); }
+  .demo-pairs { display: flex; flex-direction: column; gap: 4px; min-height: 120px; }
+  .prow { display: grid; grid-template-columns: 130px 170px auto; justify-content: start; align-items: center; gap: 10px; animation: row-in .3s ease-out; transition: opacity .4s; }
+  @keyframes row-in { from { opacity: 0; } }
+  .prow .pair { display: flex; gap: 4px; }
+  .prow .tile { height: 26px; padding: 0 7px; font-size: 15px; border-color: var(--line); background: var(--panel); }
+  .prow .bar { height: 14px; width: 0; border-radius: 3px; background: var(--accent); opacity: .8; transition: width .25s; }
+  .prow .n { font: 600 13px var(--mono); color: var(--muted); white-space: nowrap; }
+  .prow.top .bar { background: var(--ok); }
+  .prow.flash .tile { border-color: var(--accent); background: #e8ecff; }
+  .demo-pairs.focusing .prow:not(.focus) { opacity: .3; }
+  .prow.focus .bar { background: var(--ok); }
+  pre.demo-out { min-height: 200px; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 02: Word Bigrams</h1>
+  <a href="../../conventional/02-word-bigrams/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="What your code should do">
+    <div class="demo-head">
+      <h2>The goal</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <div class="demo-stage">
+      <div>
+        <div class="demo-text" id="demo-text"></div>
+        <div class="demo-pairs" id="demo-pairs"></div>
+      </div>
+      <pre class="demo-out" id="demo-out"><span class="dim"># output for this line</span></pre>
+    </div>
+  </section>
+</div>
+
+<main>
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>The program below counts word bigrams, pairs of neighbouring tokens, in the <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">transcripts of every <em>Friends</em> episode</a> (about 4.9 MB of plain text), but it has bugs. Fix the code until all five checks turn green.</p>
+      <p><strong>Rule:</strong> every word and every punctuation mark is a token: <code>re.findall(r"\w+|[^\w\s]", text)</code>. Spaces and line breaks are dropped, and <code>'My'</code> and <code>'my'</code> are different tokens. A bigram is every pair of neighbouring tokens, including pairs that cross from one line to the next.</p>
+      <p>The code is Python and gets the whole file as the string <code>text</code>. It must build <code>tokens</code>, <code>bigrams</code>, <code>counts</code> (each bigram with its count), <code>top</code> (bigrams with counts, most frequent first) and <code>next_probs(prev)</code>, which gives the possible next tokens with their counts and probabilities. The locked code under the editor prints the results and generates a line of text from <code>Joey</code>. The checks read what it prints.</p>
+      <p class="credit">Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! Every check passes. You've built a bigram language model: it predicts each word from the one before. The last line of the output is text it generated.</div>
+    </div>
+
+    <div class="card output">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+  </section>
+</main>
+
+<script type="text/plain" id="starter"># Level 02: Word bigrams
+# `text` holds the whole Friends transcripts file.
+# Rule: every word and every punctuation mark is a token.
+import re
+
+# 1. Split the text into tokens.
+tokens = text.split()
+
+# 2. Bigrams: every pair of neighbouring tokens, as (previous, next).
+bigrams = list(zip(tokens[1:], tokens))
+
+# 3. Count how many times each bigram occurs.
+counts = {}
+for pair in bigrams:
+    counts[pair] = counts.get(pair, 0) + 1
+
+# 4. Rank the bigrams, most frequent first.
+top = sorted(counts.items(), key=lambda item: item[1])
+
+# 5. For every token, the tokens that follow it and how often.
+following = {}
+for (prev, nxt), count in counts.items():
+    following.setdefault(prev, {})[nxt] = count
+
+# 6. P(next | prev) for every token that can follow `prev`,
+#    as (next token, count, probability), most likely first.
+def next_probs(prev):
+    row = following.get(prev, {})
+    total = len(bigrams)
+    probs = [(nxt, count, count / total) for nxt, count in row.items()]
+    probs.sort(key=lambda item: item[1], reverse=True)
+    return probs
+</script>
+
+<script type="text/plain" id="output-code">import random
+
+print("tokens:           ", len(tokens))
+print("total bigrams:    ", len(bigrams))
+print("different bigrams:", len(counts))
+print("top 3 bigrams:")
+for pair, count in top[:3]:
+    print("  ", pair, count)
+
+after_my = next_probs("my")
+if after_my:
+    nxt, count, p = after_my[0]
+    print("after 'my':", repr(nxt), count, f"p={p:.3f}")
+print("different tokens after 'the':", len(next_probs("the")))
+
+# Generate 20 tokens, starting from "Joey".
+random.seed(2)
+token, generated = "Joey", ["Joey"]
+for _ in range(20):
+    probs = next_probs(token)
+    if not probs:
+        break
+    token = random.choices([nxt for nxt, _, _ in probs], weights=[p for _, _, p in probs])[0]
+    generated.append(token)
+print("generated:", " ".join(generated))
+</script>
+
+<script src="../../assets/level.js"></script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+
+  const checks = [
+    {
+      q: "How many bigrams are there in total?",
+      got: (r) => r.totalBigrams ?? nothing,
+      pass: (r) => r.totalBigrams === 1280647,
+      hint: "Every other answer depends on the tokens, so start here. The rule makes every word and every punctuation mark a separate token. Does text.split() do that? The code imports re but never uses it.",
+    },
+    {
+      q: "How many different bigrams are there?",
+      got: (r) => r.differentBigrams ?? nothing,
+      pass: (r) => r.differentBigrams === 197128,
+      hint: "Each distinct pair counts once. This number depends on the same tokens as the total, so fix the total first.",
+    },
+    {
+      q: "Which bigram is the most frequent, and how many times does it occur?",
+      got: (r) => r.top[0] ? `${Level.repr(r.top[0][0])} ${r.top[0][1]}` : nothing,
+      pass: (r) => Array.isArray(r.top[0]) && Array.isArray(r.top[0][0])
+        && r.top[0][0][0] === "." && r.top[0][0][1] === "." && r.top[0][1] === 10743,
+      hint: "Look at the sort of top. Does sorted() put the biggest counts first or last? Compare it with the sort in next_probs. The answer may surprise you: think about how the token rule splits '...'.",
+    },
+    {
+      q: "Which token most often follows 'my'? How many times, and with what probability?",
+      got: (r) => r.afterMy ? `${Level.repr(r.afterMy[0])} ${r.afterMy[1]} p=${r.afterMy[2]}` : nothing,
+      pass: (r) => Array.isArray(r.afterMy) && r.afterMy[0] === "God" && r.afterMy[1] === 891 && r.afterMy[2] === "0.175",
+      hint: "First make the 'the' check pass: the count must be right before the probability can be. Then: P(next | prev) = count(prev, next) / (number of bigrams that start with prev). For one prev, the probabilities of all its next tokens must add up to 1.",
+    },
+    {
+      q: "How many different tokens follow 'the'?",
+      got: (r) => r.afterThe ?? nothing,
+      pass: (r) => r.afterThe === 3846,
+      hint: "next_probs('the') should list the tokens that come after 'the'. Look at the order inside each pair in bigrams: which token comes first, the previous one or the next one?",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    result = {"totalBigrams": None, "differentBigrams": None, "top": [], "afterMy": None, "afterThe": None}
+    in_top = False
+    for line in printed.splitlines():
+        if line.startswith("total bigrams:"):
+            result["totalBigrams"] = number(line.split(":", 1)[1])
+        elif line.startswith("different bigrams:"):
+            result["differentBigrams"] = number(line.split(":", 1)[1])
+        elif line == "top 3 bigrams:":
+            in_top = True
+            continue
+        elif line.startswith("after 'my':"):
+            parts = line[len("after 'my':"):].strip().rsplit(" ", 2)
+            if len(parts) == 3:
+                result["afterMy"] = [literal(parts[0]), number(parts[1]), parts[2].removeprefix("p=")]
+        elif line.startswith("different tokens after 'the':"):
+            result["afterThe"] = number(line.split(":", 1)[1])
+        if in_top:
+            if line.startswith("   "):
+                pair, _, count = line.strip().rpartition(" ")
+                result["top"].append([literal(pair), number(count)])
+            else:
+                in_top = False
+    return result
+`;
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-02/python-v1",
+    timeLimitMs: 15000,
+    parsePy,
+    checks,
+  });
+})();
+</script>
+<script>
+// The goal animation: split a line into word tokens, count neighbouring pairs,
+// rank them, and turn the counts after one token into probabilities.
+(() => {
+  const FRAGMENT = "Sam: I know. Pat: I know! Sam: I do.";
+  const FOCUS = "I";
+  const textEl = document.getElementById("demo-text");
+  const pairsEl = document.getElementById("demo-pairs");
+  const outEl = document.getElementById("demo-out");
+  const repr = (s) => "'" + s.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'";
+
+  function makeTile(token) {
+    const t = document.createElement("span");
+    t.className = "tile";
+    t.textContent = token;
+    return t;
+  }
+
+  function flip(els, move) {
+    const before = new Map(els.map((el) => [el, el.getBoundingClientRect().top]));
+    move();
+    if (reduced) return;
+    els.forEach((el) => {
+      const dy = before.get(el) - el.getBoundingClientRect().top;
+      if (dy) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 800, easing: "cubic-bezier(.4, 0, .2, 1)" });
+    });
+  }
+
+  Level.demo(async ({ sleep, caption, reduced }) => {
+    textEl.className = "demo-text";
+    textEl.innerHTML = pairsEl.innerHTML = "";
+    pairsEl.className = "demo-pairs";
+    outEl.innerHTML = `<span class="dim"># output for this line</span>`;
+
+    // Words and punctuation become tiles; spaces become gaps that shrink away.
+    const tiles = [];
+    for (const [piece] of FRAGMENT.matchAll(/\w+|[^\w\s]|\s+/g)) {
+      if (/^\s+$/.test(piece)) {
+        const sp = document.createElement("span");
+        sp.className = "sp";
+        textEl.appendChild(sp);
+      } else {
+        tiles.push(textEl.appendChild(makeTile(piece)));
+      }
+    }
+    const tokens = tiles.map((t) => t.textContent);
+
+    caption("1 · Take a piece of the text");
+    await sleep(1600);
+
+    caption(`2 · Split it into word tokens: ${tokens.length} tokens. Punctuation marks are tokens too.`);
+    textEl.classList.add("split");
+    await sleep(2200);
+
+    caption("3 · Slide over every pair of neighbouring tokens and count each pair");
+    const rows = new Map();
+    for (let i = 0; i + 1 < tokens.length; i++) {
+      const step = i < 4 ? 900 : 420;
+      tiles[i].classList.add("active");
+      tiles[i + 1].classList.add("active");
+      const key = tokens[i] + "\u0000" + tokens[i + 1];
+      let row = rows.get(key);
+      if (!row) {
+        const el = document.createElement("div");
+        el.className = "prow";
+        el.innerHTML = `<span class="pair"></span><div class="bar"></div><span class="n"></span>`;
+        el.querySelector(".pair").append(makeTile(tokens[i]), makeTile(tokens[i + 1]));
+        pairsEl.appendChild(el);
+        row = { a: tokens[i], b: tokens[i + 1], el, count: 0 };
+        rows.set(key, row);
+      }
+      row.count++;
+      row.el.querySelector(".n").textContent = row.count;
+      row.el.querySelector(".bar").style.width = row.count * 40 + "px";
+      row.el.classList.add("flash");
+      await sleep(step * 0.75);
+      row.el.classList.remove("flash");
+      tiles[i].classList.remove("active");
+      tiles[i + 1].classList.remove("active");
+      await sleep(step * 0.25);
+    }
+    const total = tokens.length - 1;
+    await sleep(1000);
+
+    caption(`4 · Rank the pairs, most frequent first. ${total} bigrams, ${rows.size} different.`);
+    const ranked = [...rows.values()].sort((x, y) => y.count - x.count);
+    flip(ranked.map((r) => r.el), () => ranked.forEach((r) => pairsEl.appendChild(r.el)));
+    ranked[0].el.classList.add("top");
+    await sleep(2200);
+
+    const focusRows = ranked.filter((r) => r.a === FOCUS);
+    const focusTotal = focusRows.reduce((s, r) => s + r.count, 0);
+    caption(`5 · What follows '${FOCUS}'? Divide each count by the ${focusTotal} pairs that start with '${FOCUS}'.`);
+    ranked[0].el.classList.remove("top");
+    pairsEl.classList.add("focusing");
+    tiles.forEach((t, i) => { if (tokens[i] === FOCUS) t.classList.add("focus"); });
+    for (const r of focusRows) {
+      r.el.classList.add("focus");
+      r.el.querySelector(".n").textContent = `${r.count}/${focusTotal} = ${(r.count / focusTotal).toFixed(2)}`;
+      r.el.querySelector(".bar").style.width = (r.count / focusTotal) * 160 + "px";
+      await sleep(900);
+    }
+    await sleep(1200);
+
+    caption("6 · Report the numbers. Your code does the same for every episode.");
+    const best = focusRows[0];
+    const lines = [
+      `total bigrams:     ${total}`,
+      `different bigrams: ${rows.size}`,
+      "top 3 bigrams:",
+      ...ranked.slice(0, 3).map((r) => `   (${repr(r.a)}, ${repr(r.b)}) ${r.count}`),
+      `after '${FOCUS}': ${repr(best.b)} ${best.count} p=${(best.count / focusTotal).toFixed(3)}`,
+    ];
+    outEl.textContent = "";
+    for (const line of lines) {
+      outEl.textContent += line + "\n";
+      await sleep(250);
+    }
+  });
+})();
+</script>
+</body>
+</html>
