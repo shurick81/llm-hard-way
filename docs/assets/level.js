@@ -8,7 +8,10 @@
 //     dataUrl, dataBytes, dataName, storageKey, timeLimitMs,
 //     parsePy,  // Python source of parse(printed) -> dict, read by the checks
 //     checks,   // [{ q, got(result), pass(result), hint }]
+//     fixes,    // [{ bad, good, why }]: the planted bugs, for "Fix a bug"
 //   });
+//
+// If debugger.js is loaded too, the toolbar gets a "Step through" button.
 //
 //   Level.demo(async ({ sleep, caption, alive, reduced }) => { ... });
 //
@@ -18,6 +21,7 @@
 window.Level = (() => {
   const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
   const MAX_LINES = 2000;
+  const DEBUGGER_PY_URL = new URL("debugger.py", document.currentScript.src).href;
 
   // Show values the way Python's repr() would. Arrays are shown as tuples.
   const repr = (v) => typeof v === "string"
@@ -89,21 +93,30 @@ def run(code, output_code, text, limit):
     return json.dumps({"out": "".join(out.parts), "cut": out.cut, "result": result, "error": error}, default=repr)
 `;
 
-  function start({ dataUrl, dataBytes, dataName, storageKey, timeLimitMs = 10000, parsePy, checks }) {
+  function start({ dataUrl, dataBytes, dataName, storageKey, timeLimitMs = 10000, parsePy, checks, fixes = [] }) {
     const WORKER_SRC = `
       import { loadPyodide } from ${JSON.stringify(PYODIDE_URL + "pyodide.mjs")};
       const ready = (async () => {
         const py = await loadPyodide({ indexURL: ${JSON.stringify(PYODIDE_URL)} });
         py.runPython(${JSON.stringify(RUNNER_PY + "\n" + parsePy)});
-        return py.globals.get("run");
+        return py;
       })();
       ready.then(
         () => self.postMessage({ type: "ready" }),
         (err) => self.postMessage({ type: "failed", message: String(err && err.message || err) })
       );
       self.onmessage = async (e) => {
-        const run = await ready;
-        const reply = JSON.parse(run(e.data.code, e.data.outputCode, e.data.text, ${MAX_LINES}));
+        const py = await ready;
+        if (e.data.type === "debug") {
+          try {
+            if (e.data.setup) py.runPython(e.data.setup);
+            self.postMessage({ type: "debug", reply: JSON.parse(py.globals.get("debug")(e.data.request)) });
+          } catch (err) {
+            self.postMessage({ type: "debug", failure: String(err && err.message || err) });
+          }
+          return;
+        }
+        const reply = JSON.parse(py.globals.get("run")(e.data.code, e.data.outputCode, e.data.text, ${MAX_LINES}));
         self.postMessage({ type: "done", ...reply });
       };
     `;
@@ -115,15 +128,21 @@ def run(code, output_code, text, limit):
     const outputCode = $("output-code").textContent;
     $("locked").textContent = outputCode.trimEnd();
     let text = null, worker = null, pyReady = false, running = false, autoRan = false;
+    let onDone = null, onDebug = null, debuggerReady = false;
 
     codeEl.value = localStorage.getItem(storageKey) || starter;
-    codeEl.addEventListener("input", () => localStorage.setItem(storageKey, codeEl.value));
+    codeEl.addEventListener("input", () => {
+      allPassed = false;
+      localStorage.setItem(storageKey, codeEl.value);
+      fixBar.hidden = true;
+      showChanges();
+    });
     codeEl.addEventListener("keydown", (e) => {
       if (e.key === "Tab") {
         e.preventDefault();
         const { selectionStart: s, selectionEnd: t } = codeEl;
         codeEl.setRangeText("    ", s, t, "end");
-        localStorage.setItem(storageKey, codeEl.value);
+        codeEl.dispatchEvent(new Event("input"));
       } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         run();
@@ -134,8 +153,131 @@ def run(code, output_code, text, limit):
       if (!confirm("Replace your code with the original starter code?")) return;
       codeEl.value = starter;
       localStorage.removeItem(storageKey);
+      fixBar.hidden = true;
+      showChanges();
     });
     runBtn.addEventListener("click", run);
+
+    // ---------- Changes and fixes ----------
+
+    const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+
+    // A textarea can't color its text, so the highlights lie behind it.
+    const editor = make("div", "editor"), behind = make("div", "behind"), sheet = make("div", "sheet");
+    codeEl.before(editor);
+    behind.append(sheet);
+    editor.append(behind, codeEl);
+    const fixBar = make("div", "fix-bar");
+    fixBar.hidden = true;
+    fixBar.setAttribute("role", "status");
+    editor.before(fixBar);
+    const changesEl = make("details", "changes");
+    changesEl.open = true;
+    editor.after(changesEl);
+
+    const alignSheet = () => { sheet.style.transform = `translate(${-codeEl.scrollLeft}px, ${-codeEl.scrollTop}px)`; };
+    codeEl.addEventListener("scroll", alignSheet);
+
+    const getChanges = () => CodeDiff.compare(starter, codeEl.value);
+
+    // Highlight every difference from the starter code and list old and new.
+    function showChanges() {
+      const changes = getChanges();
+      sheet.innerHTML = changesEl.innerHTML = "";
+      changesEl.hidden = !changes.length;
+      const lines = codeEl.value.split("\n").map((text) => sheet.appendChild(make("div", "", text || " ")));
+      changesEl.append(make("summary", "", `Changes from the starter code (${changes.length})`));
+      for (const change of changes) {
+        const block = make("div", "change");
+        change.removed.forEach((text) => block.append(make("div", "old", "- " + text)));
+        change.added.forEach((line, i) => {
+          const shown = lines[change.line - 1 + i];
+          shown.className = "new";
+          shown.textContent = "";
+          CodeDiff.mark(shown, line);
+          if (!line.text) shown.textContent = " ";
+          const row = make("div", "new", "+ ");
+          CodeDiff.mark(row, line);
+          block.append(row);
+        });
+        // Lines that were only removed leave a thin mark where they stood.
+        if (!change.added.length) (lines[change.line - 1] || lines.at(-1)).classList.add("cut");
+        changesEl.append(make("div", "where", `Line ${change.line}`), block);
+      }
+      alignSheet();
+    }
+
+    // Where a planted bug still is in the code, not counting comments.
+    function findBug(code, { bad }) {
+      let at = code.indexOf(bad);
+      while (at >= 0 && code.slice(code.lastIndexOf("\n", at) + 1, at).includes("#")) at = code.indexOf(bad, at + 1);
+      return at;
+    }
+
+    function setCode(code) {
+      codeEl.value = code;
+      localStorage.setItem(storageKey, code);
+      showChanges();
+    }
+
+    // Fix the next planted bug, or all of them. Returns what was done:
+    // { text, line, left }, with line = null if the code didn't change.
+    function applyFixes(all) {
+      const before = codeEl.value, done = [];
+      let code = before;
+      for (const fix of fixes) {
+        const at = findBug(code, fix);
+        if (at < 0) continue;
+        code = code.slice(0, at) + fix.good + code.slice(at + fix.bad.length);
+        done.push({ line: code.slice(0, at).split("\n").length, why: fix.why });
+        if (!all) break;
+      }
+      if (!done.length) {
+        const solution = fixes.reduce((s, f) => s.replace(f.bad, () => f.good), starter);
+        if (allPassed || before.trimEnd() === solution.trimEnd()) return { text: "There are no bugs left to fix.", line: null, left: 0 };
+        if (!confirm("None of the original bugs are left in your code. Replace all of it with a working solution?")) return null;
+        code = solution;
+        done.push({ line: 1, why: "Replaced the code with a working solution." });
+      }
+      setCode(code);
+      return {
+        text: done.map((d) => `Line ${d.line}: ${d.why}`).join("\n"),
+        line: done[0].line,
+        left: fixes.filter((f) => findBug(code, f) >= 0).length,
+        undo: () => setCode(before),
+      };
+    }
+
+    function fixHere(all) {
+      if (running) return;
+      const fix = applyFixes(all);
+      if (!fix) return;
+      fixBar.innerHTML = "";
+      fixBar.hidden = false;
+      fixBar.append(make("div", "why", fix.text));
+      const add = (text, action) => {
+        const b = make("button", "", text);
+        b.addEventListener("click", action);
+        fixBar.append(b);
+      };
+      if (fix.left) add(`Fix all the rest (${fix.left})`, () => fixHere(true));
+      if (!fix.undo) return;
+      add("Undo", () => { if (!running) { fix.undo(); fixBar.hidden = true; run(); } });
+      const lineHeight = parseFloat(getComputedStyle(codeEl).lineHeight), y = (fix.line - 1) * lineHeight;
+      if (y < codeEl.scrollTop || y > codeEl.scrollTop + codeEl.clientHeight - 3 * lineHeight) codeEl.scrollTop = y - codeEl.clientHeight / 3;
+      run();
+    }
+
+    if (fixes.length) {
+      const fixBtn = make("button", "", "🔧 Fix a bug");
+      fixBtn.id = "fix";
+      fixBtn.title = "Fix the next bug for me and show what changed";
+      fixBtn.addEventListener("click", () => fixHere(false));
+      $("reset").before(fixBtn);
+    }
+
+    // Did the code pass every check when it last ran?
+    let allPassed = false;
 
     function renderChecks(result) {
       const list = $("check-list");
@@ -162,11 +304,12 @@ def run(code, output_code, text, limit):
       });
       $("score").textContent = `${passed} / ${checks.length} checks`;
       $("bar").style.width = (100 * passed / checks.length) + "%";
+      allPassed = passed === checks.length;
       $("win").classList.toggle("show", passed === checks.length);
     }
 
     function startWorker() {
-      pyReady = false;
+      pyReady = debuggerReady = false;
       updateButton();
       worker = new Worker(workerUrl, { type: "module" });
       worker.onmessage = (e) => {
@@ -177,6 +320,10 @@ def run(code, output_code, text, limit):
           autoRun();
         } else if (e.data.type === "failed") {
           statusEl.textContent = "Could not start Python: " + e.data.message;
+        } else if (e.data.type === "done") {
+          onDone(e.data);
+        } else if (e.data.type === "debug") {
+          onDebug(e.data);
         }
       };
       worker.onerror = (e) => {
@@ -194,6 +341,7 @@ def run(code, output_code, text, limit):
 
     function updateButton() {
       runBtn.disabled = !(text && pyReady) || running;
+      if (stepBtn) stepBtn.disabled = runBtn.disabled;
     }
 
     function run() {
@@ -212,13 +360,11 @@ def run(code, output_code, text, limit):
         statusEl.textContent = "Restarting Python…";
         startWorker();
       }, timeLimitMs);
-      worker.onmessage = (e) => {
-        if (e.data.type !== "done") return;
+      onDone = ({ out, cut, result, error }) => {
         clearTimeout(timer);
         running = false;
         updateButton();
         statusEl.textContent = `Finished in ${Math.round(performance.now() - started)} ms`;
-        const { out, cut, result, error } = e.data;
         outEl.textContent = out + (cut ? `\n… output cut at ${MAX_LINES} lines` : "");
         if (error) {
           const span = document.createElement("span");
@@ -228,7 +374,53 @@ def run(code, output_code, text, limit):
         }
         renderChecks(result);
       };
-      worker.postMessage({ code: codeEl.value, outputCode, text });
+      worker.postMessage({ type: "run", code: codeEl.value, outputCode, text });
+    }
+
+    // Sends one request to debugger.py and waits for its reply. Each reply
+    // should come quickly; one statement that takes too long is stopped.
+    async function debugRequest(request) {
+      let setup = null;
+      if (!debuggerReady) {
+        const r = await fetch(DEBUGGER_PY_URL, { cache: "no-cache" });
+        if (!r.ok) throw new Error("Could not load the debugger: HTTP " + r.status);
+        setup = await r.text();
+      }
+      while (!pyReady) await new Promise((resolve) => setTimeout(resolve, 100));
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          worker.terminate();
+          startWorker();
+          reject(new Error(`Stopped: one statement ran longer than ${2 * timeLimitMs / 1000} seconds. Press Restart to begin again.`));
+        }, 2 * timeLimitMs);
+        onDebug = ({ reply, failure }) => {
+          clearTimeout(timer);
+          if (failure) return reject(new Error(failure));
+          debuggerReady = true;
+          resolve(reply);
+        };
+        worker.postMessage({ type: "debug", setup, request: JSON.stringify(request) });
+      });
+    }
+
+    let stepBtn = null;
+    if (window.Debugger) {
+      const debug = Debugger.create({
+        request: debugRequest,
+        program: () => ({ code: codeEl.value, output_code: outputCode, text, limit: MAX_LINES }),
+        changes: getChanges,
+        fix: fixes.length ? () => applyFixes(false) : null,
+        onClose: (edited) => {
+          stepBtn.focus();
+          if (edited) { fixBar.hidden = true; run(); }
+        },
+      });
+      stepBtn = document.createElement("button");
+      stepBtn.id = "step-through";
+      stepBtn.textContent = "🔍 Step through";
+      stepBtn.title = "Run your code one step at a time and see the data in every variable";
+      stepBtn.addEventListener("click", debug.open);
+      runBtn.after(stepBtn);
     }
 
     // Stream the dataset so the status line can show how much has arrived.
@@ -253,6 +445,7 @@ def run(code, output_code, text, limit):
       return parts.join("");
     }
 
+    showChanges();
     renderChecks(null);
     startWorker();
     loadText()

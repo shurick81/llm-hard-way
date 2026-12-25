@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Level 01: Counting Tokens · LLM the Hard Way</title>
 <link rel="stylesheet" href="../../assets/level.css">
+<link rel="stylesheet" href="../../assets/debugger.css">
 <style>
   /* Goal animation stage */
   .demo-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 24px; align-items: end; }
@@ -63,6 +64,7 @@
       <p>The program below counts tokens in <a href="https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt" target="_blank" rel="noopener">Tiny Shakespeare</a> (about 1 MB of plain text), but it has bugs. Fix the code until all five checks turn green.</p>
       <p><strong>Rule:</strong> one character is one token. Spaces, line breaks and punctuation are tokens too, and <code>'A'</code> and <code>'a'</code> are different tokens.</p>
       <p>The code is Python and gets the whole file as the string <code>text</code>. It must build <code>tokens</code>, <code>vocab</code> and <code>top</code>, a list of <code>(token, count)</code> pairs, most frequent first. The locked code under the editor prints the results, and the checks read what it prints.</p>
+      <p><strong>Stuck?</strong> Press <em>Step through</em> to run your code one line or one loop turn at a time and look at everything inside each variable. <em>Fix a bug</em> fixes the next one for you and highlights what changed.</p>
     </div>
 
     <div class="card editor-card">
@@ -122,6 +124,8 @@ for token, count in top[:5]:
     print("  ", repr(token), count)
 </script>
 
+<script src="../../assets/diff.js"></script>
+<script src="../../assets/debugger.js"></script>
 <script src="../../assets/level.js"></script>
 <script>
 (() => {
@@ -160,6 +164,22 @@ for token, count in top[:5]:
     },
   ];
 
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "text.lower()", good: "text",
+      why: "Go through the text as it is. lower() turned 'A' into 'a', but they are different tokens.",
+    },
+    {
+      bad: '    if ch != " ":\n        tokens.append(ch)', good: "    tokens.append(ch)",
+      why: "Keep every character. The if skipped the spaces, but a space is a token too.",
+    },
+    {
+      bad: "key=lambda pair: pair[1])", good: "key=lambda pair: pair[1], reverse=True)",
+      why: "Sort the biggest counts first. sorted() puts the smallest first unless you add reverse=True.",
+    },
+  ];
+
   // Reads the answers back from what the output code printed.
   const parsePy = `
 def parse(printed):
@@ -190,6 +210,7 @@ def parse(printed):
     timeLimitMs: 10000,
     parsePy,
     checks,
+    fixes,
   });
 })();
 </script>

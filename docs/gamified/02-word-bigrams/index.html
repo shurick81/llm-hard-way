@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Level 02: Word Bigrams · LLM the Hard Way</title>
 <link rel="stylesheet" href="../../assets/level.css">
+<link rel="stylesheet" href="../../assets/debugger.css">
 <style>
   /* Goal animation stage */
   .demo-stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
@@ -68,6 +69,7 @@
       <p>The program below counts word bigrams, pairs of neighbouring tokens, in the <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">transcripts of every <em>Friends</em> episode</a> (about 4.9 MB of plain text), but it has bugs. Fix the code until all five checks turn green.</p>
       <p><strong>Rule:</strong> every word and every punctuation mark is a token: <code>re.findall(r"\w+|[^\w\s]", text)</code>. Spaces and line breaks are dropped, and <code>'My'</code> and <code>'my'</code> are different tokens. A bigram is every pair of neighbouring tokens, including pairs that cross from one line to the next.</p>
       <p>The code is Python and gets the whole file as the string <code>text</code>. It must build <code>tokens</code>, <code>bigrams</code>, <code>counts</code> (each bigram with its count), <code>top</code> (bigrams with counts, most frequent first) and <code>next_probs(prev)</code>, which gives the possible next tokens with their counts and probabilities. The locked code under the editor prints the results and generates a line of text from <code>Joey</code>. The checks read what it prints.</p>
+      <p><strong>Stuck?</strong> Press <em>Step through</em> to run your code one line or one loop turn at a time and look at everything inside each variable. <em>Fix a bug</em> fixes the next one for you and highlights what changed.</p>
       <p class="credit">Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
     </div>
 
@@ -159,6 +161,8 @@ for _ in range(20):
 print("generated:", " ".join(generated))
 </script>
 
+<script src="../../assets/diff.js"></script>
+<script src="../../assets/debugger.js"></script>
 <script src="../../assets/level.js"></script>
 <script>
 (() => {
@@ -198,6 +202,26 @@ print("generated:", " ".join(generated))
     },
   ];
 
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "text.split()", good: String.raw`re.findall(r"\w+|[^\w\s]", text)`,
+      why: "Use the token rule. split() only cuts at spaces, so 'know.' stayed one token instead of 'know' and '.'.",
+    },
+    {
+      bad: "zip(tokens[1:], tokens)", good: "zip(tokens, tokens[1:])",
+      why: "Put the previous token first. The pairs were backwards: (next, previous).",
+    },
+    {
+      bad: "key=lambda item: item[1])", good: "key=lambda item: item[1], reverse=True)",
+      why: "Sort the biggest counts first. sorted() puts the smallest first unless you add reverse=True.",
+    },
+    {
+      bad: "total = len(bigrams)", good: "total = sum(row.values())",
+      why: "Divide by the number of bigrams that start with prev, not by all bigrams, so the probabilities add up to 1.",
+    },
+  ];
+
   // Reads the answers back from what the output code printed.
   const parsePy = `
 def parse(printed):
@@ -234,6 +258,7 @@ def parse(printed):
     timeLimitMs: 15000,
     parsePy,
     checks,
+    fixes,
   });
 })();
 </script>
