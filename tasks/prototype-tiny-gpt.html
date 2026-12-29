@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Tiny GPT · LLM the Hard Way</title>
+<link rel="stylesheet" href="../docs/assets/level.css">
+<link rel="stylesheet" href="../assets/level.css"> <!-- when docs/ is the site root -->
+<style>
+  .wrap { max-width: 900px; margin: 0 auto; padding: 20px 24px; }
+  .wrap .card { padding: 16px 18px; margin-bottom: 16px; }
+  .row { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .row input[type=text] { flex: 1 1 260px; }
+  input, select { font: 14px var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: inherit; }
+  #out { min-height: 260px; margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #status { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header><h1>Prototype: Tiny GPT</h1></header>
+<div class="wrap">
+  <div class="card">
+    <p>These weights were trained in advance. The model itself runs here, in plain NumPy: <a href="prototype-tiny-gpt/gpt.py">gpt.py</a>.</p>
+    <div class="row"><label for="model">Model</label><select id="model"></select>
+      <label for="temp">Temperature</label><input id="temp" type="number" min="0" max="2" step="0.1" value="0.8">
+      <label><input id="cache" type="checkbox"> Remember keys and values</label></div>
+    <div class="row"><label for="start">Start</label><input id="start" type="text" value="Joey:"><button class="primary" id="go" disabled>Write 200 tokens</button></div>
+    <pre id="out"></pre>
+    <p id="status" role="status">Loading Python…</p>
+  </div>
+</div>
+<script>
+const q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const DIR = new URL("prototype-tiny-gpt/", location.href).href;
+const WORKER = `
+import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs";
+const DIR = ${JSON.stringify(DIR)}, say = (type, x) => self.postMessage({ type, ...x });
+let py, t0 = performance.now(); const times = {}, mb = () => Math.round(py._module.HEAPU8.length / 1e6);
+const lap = (k) => { times[k] = Math.round(performance.now() - t0); t0 = performance.now(); };
+const get = async (u) => { const r = await fetch(DIR + u); if (!r.ok) throw new Error(u + ": " + r.status); return r; };
+const ready = (async () => {
+  py = await loadPyodide({ indexURL: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/" }); lap("python_ms"); times.heap_python_mb = mb();
+  await py.loadPackage("numpy"); py.runPython("import numpy"); lap("numpy_ms"); times.heap_numpy_mb = mb();
+  py.runPython(await (await get("gpt.py")).text());
+  py.runPython(\`
+import time
+def start_model(manifest, raw, dtype):
+    global M, W, TK, CA
+    M = json.loads(manifest); W = load(M, raw.to_bytes(), dtype); TK = Tokens(M["tokenizer"])
+    CA = Cached(W, M["layers"], M["heads"], M["ctx"])
+def begin(text, cached):
+    global IDS, P
+    IDS = TK.encode(text) or TK.encode("Joey:")
+    P = CA.start(IDS[-M["ctx"]:]) if cached else None
+def step(temp, cached):
+    global P
+    p = P if cached else forward(IDS[-M["ctx"]:], W, M["layers"], M["heads"])[-1]
+    if temp > 0:
+        p = p.astype(float) ** (1 / temp); t = int(np.random.choice(len(p), p=p / p.sum()))
+    else: t = int(p.argmax())
+    IDS.append(t)
+    if cached: P = CA.next(t)
+    return TK.vocab[t]
+def run_check(raw, c): return json.dumps(check(M, W, TK, raw.to_bytes(), json.loads(c)))
+def bench(n):
+    ids = (TK.encode("Joey: Hey, how you doin'?\\\\n") * 99)[:M["ctx"]]; r = {}
+    t = time.perf_counter()
+    for _ in range(n): forward(ids, W, M["layers"], M["heads"])
+    r["plain_ms"] = (time.perf_counter() - t) / n * 1000
+    CA.start(ids); t = time.perf_counter()
+    for _ in range(200): CA.next(ids[0])
+    r["cached_ms"] = (time.perf_counter() - t) / 200 * 1000
+    return json.dumps(r)
+\`); lap("setup_ms");
+})();
+ready.catch((e) => say("failed", { message: String(e) }));
+self.onmessage = async ({ data: d }) => { try {
+  await ready; const f = (n) => py.globals.get(n);
+  if (d.type === "load") {
+    t0 = performance.now();
+    const man = await (await get(d.name + "/manifest.json")).text(), raw = await (await get(d.name + "/" + d.dtype + ".bin")).arrayBuffer();
+    lap("fetch_ms"); f("start_model")(man, new Uint8Array(raw), d.dtype); lap("load_ms"); times.heap_model_mb = mb();
+    say("loaded", { times });
+  } else if (d.type === "write") {
+    const t = performance.now(); f("begin")(d.start, d.cached);
+    for (let i = 0; i < d.n; i++) say("token", { text: f("step")(d.temp, d.cached) });
+    say("done", { ms: performance.now() - t, n: d.n });
+  } else if (d.type === "test") {
+    const c = await (await get(d.name + "/check.json")).text(), raw = new Uint8Array(await (await get(d.name + "/check.bin")).arrayBuffer());
+    say("tested", { check: JSON.parse(f("run_check")(raw, c)), bench: JSON.parse(f("bench")(d.n)), heap_mb: mb() });
+  } } catch (e) { say("failed", { message: String(e) }); }
+};`;
+const w = new Worker(URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })), { type: "module" });
+const dtype = q.get("dtype") || "f16"; let made = 0;
+const load = () => { $("go").disabled = true; $("status").textContent = "Loading the model…"; w.postMessage({ type: "load", name: $("model").value, dtype }); };
+w.onmessage = ({ data: d }) => {
+  window.last = window.last || {}; window.last[d.type] = d;
+  if (d.type === "loaded") { $("go").disabled = false; $("status").textContent = "Ready."; }
+  if (d.type === "token") { $("out").textContent += d.text; $("status").textContent = `${++made} of 200 tokens`; }
+  if (d.type === "done") { $("go").disabled = false; $("status").textContent = `${d.n} tokens in ${(d.ms / 1000).toFixed(1)} s (${Math.round(d.ms / d.n)} ms each)`; }
+  if (d.type === "failed") $("status").textContent = "It failed: " + d.message;
+};
+w.onerror = (e) => { $("status").textContent = "It failed: " + e.message; };
+$("go").onclick = () => {
+  $("go").disabled = true; made = 0; $("out").textContent = $("start").value;
+  w.postMessage({ type: "write", start: $("start").value, temp: Math.max(0, +$("temp").value || 0), cached: $("cache").checked, n: 200 });
+};
+$("model").onchange = load;
+fetch(DIR + "models.json").then((r) => r.json()).then((names) => {
+  for (const n of names) $("model").add(new Option(n, n));
+  if (q.get("model") && !names.includes(q.get("model"))) throw new Error("unknown model " + q.get("model"));
+  if (q.get("model")) $("model").value = q.get("model");
+  load();
+}).catch((e) => { $("status").textContent = "It failed: " + e.message; });
+</script>
+</body>
+</html>

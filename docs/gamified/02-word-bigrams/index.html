@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Level 02: Word Bigrams · LLM the Hard Way</title>
-<link rel="stylesheet" href="../../assets/level.css">
-<link rel="stylesheet" href="../../assets/debugger.css">
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
 <style>
   /* Goal animation stage */
   .demo-stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
@@ -90,7 +90,7 @@
     <div class="card checks">
       <h2>Checks</h2>
       <div id="check-list"></div>
-      <div class="win" id="win">🎉 Level complete! Every check passes. You've built a bigram language model: it predicts each word from the one before. The last line of the output is text it generated.</div>
+      <div class="win" id="win">🎉 Level complete! Every check passes. You've built a bigram language model: it predicts each word from the one before. The last line of the output is text it generated. Next, use the model yourself in <a href="../03-ask-the-model/">Level 03: Ask the Model</a>.</div>
     </div>
 
     <div class="card output">
@@ -161,9 +161,9 @@ for _ in range(20):
 print("generated:", " ".join(generated))
 </script>
 
-<script src="../../assets/diff.js"></script>
-<script src="../../assets/debugger.js"></script>
-<script src="../../assets/level.js"></script>
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=4"></script>
 <script>
 (() => {
   const nothing = "nothing printed";
@@ -280,7 +280,7 @@ def parse(printed):
     return t;
   }
 
-  function flip(els, move) {
+  function flip(els, move, reduced) {
     const before = new Map(els.map((el) => [el, el.getBoundingClientRect().top]));
     move();
     if (reduced) return;
@@ -348,7 +348,7 @@ def parse(printed):
 
     caption(`4 · Rank the pairs, most frequent first. ${total} bigrams, ${rows.size} different.`);
     const ranked = [...rows.values()].sort((x, y) => y.count - x.count);
-    flip(ranked.map((r) => r.el), () => ranked.forEach((r) => pairsEl.appendChild(r.el)));
+    flip(ranked.map((r) => r.el), () => ranked.forEach((r) => pairsEl.appendChild(r.el)), reduced);
     ranked[0].el.classList.add("top");
     await sleep(2200);
 

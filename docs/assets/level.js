@@ -9,7 +9,26 @@
 //     parsePy,  // Python source of parse(printed) -> dict, read by the checks
 //     checks,   // [{ q, got(result), pass(result), hint }]
 //     fixes,    // [{ bad, good, why }]: the planted bugs, for "Fix a bug"
+//     keepPassed,  // true: a check that has passed stays green, so learners can
+//                  // go on trying other things
+//     onPass,      // called after every run in which all checks are green
+//     onChange,    // called whenever the learner's code changes, and when its
+//                  // variables are lost because Python was restarted
+//     packages: ["numpy"],   // Python packages to load
+//     files: { "name.npz": url },   // files to download, so Python can open them by name
+//     keepVariables,  // true: keep the variables of the last run without errors
+//                     // for Level.callCode
 //   });
+//
+// A page may also have a <script type="text/plain"> block #model with locked
+// code (shown in #model-code). It runs once, before everything else, and the
+// learner's code starts with its variables and functions. The page can use
+// them too:
+//
+//   await Level.call("next_probs('Joey', 1.0)[:5]")   // the value, via JSON
+//
+// Level.callCode(expression) does the same with the variables of the learner's
+// last run. It needs keepVariables.
 //
 // If debugger.js is loaded too, the toolbar gets a "Step through" button.
 //
@@ -76,8 +95,21 @@ def execute(code, filename, ns):
         return "".join(tb.format()).rstrip()
     return None
 
-def run(code, output_code, text, limit):
+model = {}   # the variables of the level's locked model code
+
+def prepare(source, text):
+    global model
+    model = {}   # free the old variables first
     ns = {"__name__": "__main__", "text": text}
+    exec(compile(source, "<model>", "exec"), ns)
+    model = ns
+
+learner = {}   # the variables of the learner's last run, with keepVariables
+
+def run(code, output_code, text, limit, keep=False):
+    global learner
+    learner = {}   # free the old variables first
+    ns = {**model, "__name__": "__main__", "text": text}
     out = Capture(limit)
     printed = Capture(limit, tee=out)
     old = sys.stdout, sys.stderr
@@ -90,14 +122,36 @@ def run(code, output_code, text, limit):
     finally:
         sys.stdout, sys.stderr = old
     result = None if error else parse("".join(printed.parts))
+    if keep and not error:
+        learner = ns
     return json.dumps({"out": "".join(out.parts), "cut": out.cut, "result": result, "error": error}, default=repr)
+
+def call(expression, use_learner=False):
+    """Evaluate an expression with the variables of the model, or of the learner's code."""
+    try:
+        return json.dumps({"value": eval(expression, dict(learner if use_learner else model))}, allow_nan=False)
+    except Exception as e:
+        return json.dumps({"error": "".join(traceback.format_exception_only(e)).rstrip()})
 `;
 
-  function start({ dataUrl, dataBytes, dataName, storageKey, timeLimitMs = 10000, parsePy, checks, fixes = [] }) {
+  // Set by start(): evaluates an expression with the level's locked model.
+  let callPython = () => Promise.reject(new Error("The level has not started yet"));
+  const call = (expression) => callPython(expression, false);
+  const callCode = (expression) => callPython(expression, true);
+
+  function start({ dataUrl, dataBytes, dataName, storageKey, timeLimitMs = 10000, parsePy, checks, fixes = [], keepPassed = false, onPass, onChange, packages = [], files = {}, keepVariables = false }) {
     const WORKER_SRC = `
       import { loadPyodide } from ${JSON.stringify(PYODIDE_URL + "pyodide.mjs")};
       const ready = (async () => {
+        const files = Promise.all(${JSON.stringify(Object.entries(files).map(([name, url]) => [name, new URL(url, location.href).href]))}.map(async ([name, url]) => {
+          const r = await fetch(url);
+          if (!r.ok) throw new Error("could not load " + name + " (HTTP " + r.status + ")");
+          return [name, new Uint8Array(await r.arrayBuffer())];
+        }));
+        files.catch(() => {});   // reported below, once Python has loaded
         const py = await loadPyodide({ indexURL: ${JSON.stringify(PYODIDE_URL)} });
+        ${packages.length ? `await py.loadPackage(${JSON.stringify(packages)});` : ""}
+        for (const [name, bytes] of await files) py.FS.writeFile(name, bytes);
         py.runPython(${JSON.stringify(RUNNER_PY + "\n" + parsePy)});
         return py;
       })();
@@ -116,7 +170,15 @@ def run(code, output_code, text, limit):
           }
           return;
         }
-        const reply = JSON.parse(py.globals.get("run")(e.data.code, e.data.outputCode, e.data.text, ${MAX_LINES}));
+        if (e.data.type === "prepare") {
+          py.globals.get("prepare")(e.data.modelCode, e.data.text);
+          return;
+        }
+        if (e.data.type === "call") {
+          self.postMessage({ type: "called", id: e.data.id, ...JSON.parse(py.globals.get("call")(e.data.expression, e.data.learner)) });
+          return;
+        }
+        const reply = JSON.parse(py.globals.get("run")(e.data.code, e.data.outputCode, e.data.text, ${MAX_LINES}, ${keepVariables}));
         self.postMessage({ type: "done", ...reply });
       };
     `;
@@ -127,8 +189,13 @@ def run(code, output_code, text, limit):
     const starter = $("starter").textContent;
     const outputCode = $("output-code").textContent;
     $("locked").textContent = outputCode.trimEnd();
+    const modelCode = $("model")?.textContent;
+    if (modelCode) $("model-code").textContent = modelCode.trimEnd();
     let text = null, worker = null, pyReady = false, running = false, autoRan = false;
     let onDone = null, onDebug = null, debuggerReady = false;
+    let lastCall = 0;
+    const calls = new Map();   // id -> { resolve, reject }
+    const passedChecks = new Map();   // check -> its answer, with keepPassed
 
     codeEl.value = localStorage.getItem(storageKey) || starter;
     codeEl.addEventListener("input", () => {
@@ -153,6 +220,8 @@ def run(code, output_code, text, limit):
       if (!confirm("Replace your code with the original starter code?")) return;
       codeEl.value = starter;
       localStorage.removeItem(storageKey);
+      passedChecks.clear();
+      prepareModel();   // the learner's code may have changed its data
       fixBar.hidden = true;
       showChanges();
     });
@@ -182,6 +251,7 @@ def run(code, output_code, text, limit):
 
     // Highlight every difference from the starter code and list old and new.
     function showChanges() {
+      onChange?.();
       const changes = getChanges();
       sheet.innerHTML = changesEl.innerHTML = "";
       changesEl.hidden = !changes.length;
@@ -276,6 +346,32 @@ def run(code, output_code, text, limit):
       $("reset").before(fixBtn);
     }
 
+    // ---------- The locked model ----------
+
+    function prepareModel() {
+      if (modelCode && text && pyReady) worker.postMessage({ type: "prepare", modelCode, text });
+    }
+
+    callPython = async (expression, learner) => {
+      while (!text || !pyReady) await new Promise((resolve) => setTimeout(resolve, 100));
+      return new Promise((resolve, reject) => {
+        calls.set(++lastCall, { resolve, reject });
+        worker.postMessage({ type: "call", id: lastCall, expression, learner });
+      });
+    };
+
+    function finishCall({ id, value, error }) {
+      const waiting = calls.get(id);
+      calls.delete(id);
+      if (error) waiting.reject(new Error(error));
+      else waiting.resolve(value);
+    }
+
+    function stopWorker() {
+      worker.terminate();
+      [...calls.keys()].forEach((id) => finishCall({ id, error: "Python was restarted. Please try again." }));
+    }
+
     // Did the code pass every check when it last ran?
     let allPassed = false;
 
@@ -288,6 +384,8 @@ def run(code, output_code, text, limit):
         if (result) {
           let ok = false;
           try { ok = c.pass(result); got = c.got(result); } catch (e) { got = "could not read"; }
+          if (keepPassed && ok) passedChecks.set(c, got);
+          if (passedChecks.has(c)) { ok = true; got = passedChecks.get(c); }
           state = ok ? "ok" : "bad";
           if (ok) passed++;
         }
@@ -302,7 +400,7 @@ def run(code, output_code, text, limit):
         el.querySelector("details div").textContent = c.hint;
         list.appendChild(el);
       });
-      $("score").textContent = `${passed} / ${checks.length} checks`;
+      $("score").textContent = `${passed} / ${checks.length} ${checks.length === 1 ? "check" : "checks"}`;
       $("bar").style.width = (100 * passed / checks.length) + "%";
       allPassed = passed === checks.length;
       $("win").classList.toggle("show", passed === checks.length);
@@ -317,6 +415,7 @@ def run(code, output_code, text, limit):
           pyReady = true;
           updateButton();
           if (text) statusEl.textContent = "Ready";
+          prepareModel();
           autoRun();
         } else if (e.data.type === "failed") {
           statusEl.textContent = "Could not start Python: " + e.data.message;
@@ -324,6 +423,8 @@ def run(code, output_code, text, limit):
           onDone(e.data);
         } else if (e.data.type === "debug") {
           onDebug(e.data);
+        } else if (e.data.type === "called") {
+          finishCall(e.data);
         }
       };
       worker.onerror = (e) => {
@@ -352,11 +453,12 @@ def run(code, output_code, text, limit):
       outEl.textContent = "";
       const started = performance.now();
       const timer = setTimeout(() => {
-        worker.terminate();
+        stopWorker();
         running = false;
         outEl.innerHTML = `<span class="err"></span>`;
         outEl.firstChild.textContent = `Stopped: the code ran longer than ${timeLimitMs / 1000} seconds. Is there an endless loop?`;
         renderChecks(null);
+        onChange?.();
         statusEl.textContent = "Restarting Python…";
         startWorker();
       }, timeLimitMs);
@@ -373,6 +475,7 @@ def run(code, output_code, text, limit):
           outEl.appendChild(span);
         }
         renderChecks(result);
+        if (allPassed) onPass?.();
       };
       worker.postMessage({ type: "run", code: codeEl.value, outputCode, text });
     }
@@ -389,7 +492,8 @@ def run(code, output_code, text, limit):
       while (!pyReady) await new Promise((resolve) => setTimeout(resolve, 100));
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
-          worker.terminate();
+          stopWorker();
+          onChange?.();
           startWorker();
           reject(new Error(`Stopped: one statement ran longer than ${2 * timeLimitMs / 1000} seconds. Press Restart to begin again.`));
         }, 2 * timeLimitMs);
@@ -451,6 +555,7 @@ def run(code, output_code, text, limit):
     loadText()
       .then((t) => {
         text = t;
+        prepareModel();
         updateButton();
         statusEl.textContent = pyReady ? "Ready" : "Loading Python…";
         autoRun();
@@ -477,5 +582,5 @@ def run(code, output_code, text, limit):
     startRun();
   }
 
-  return { start, demo, repr };
+  return { start, demo, repr, call, callCode };
 })();

@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 04: More Context · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Goal animation stage */
+  .demo-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 34px; margin-bottom: 14px; }
+  .tile {
+    display: inline-flex; align-items: center; height: 34px; padding: 0 9px; font: 18px/1 var(--mono);
+    border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); transition: border-color .3s, background .3s;
+  }
+  .tile.seen { border-color: var(--accent); background: #e8ecff; }
+  .tile.next { border-style: dashed; border-color: var(--ok); color: var(--ok); font-weight: 700; }
+  .demo-row {
+    display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px 56px; align-items: center; gap: 14px; height: 32px;
+    font: 14px var(--mono); opacity: 0; transition: opacity .4s;
+  }
+  .demo-row.on { opacity: 1; }
+  .demo-row .name { font-family: system-ui, sans-serif; }
+  .demo-row .track { height: 16px; border-radius: 3px; background: var(--wait-bg); overflow: hidden; }
+  .demo-row .fill { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--accent); transition: width .7s; }
+  .demo-row .n { color: var(--muted); text-align: right; white-space: nowrap; }
+  .demo-row .p { text-align: right; font-weight: 700; }
+  .demo-row.unseen .n { color: var(--bad); }
+  .demo-row.unseen .track { background: var(--bad-bg); }
+  .demo-row.used .fill { background: var(--ok); }
+  @media (max-width: 700px) { .demo-row { grid-template-columns: 124px minmax(0, 1fr) 112px; gap: 8px; font-size: 12px; } .demo-row .p { display: none; } }
+
+  textarea#code { min-height: 1570px; }
+  .brief ul { margin: 0 0 8px; padding-left: 20px; }
+
+  /* The "Context" panel */
+  .context { padding: 16px 18px; margin-bottom: 16px; }
+  .context.locked .context-body { display: none; }
+  .context:not(.locked) .context-locked { display: none; }
+  .context-locked { margin: 0; color: var(--muted); }
+  .context h3 { margin: 20px 0 8px; font-size: 15px; }
+  .context-body > h3:first-child { margin-top: 0; }
+  .context .note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .context a { color: var(--accent); }
+  .score { display: grid; grid-template-columns: 84px minmax(0, 1fr) 100px; align-items: center; gap: 10px; height: 26px; font-size: 14px; }
+  .score .fill { display: block; height: 16px; border-radius: 3px; background: var(--accent); }
+  .score .v { font: 14px var(--mono); white-space: nowrap; }
+  .score.best .fill { background: var(--ok); }
+  .score.best .v { color: var(--ok); font-weight: 700; }
+  .context-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; font-size: 14px; }
+  .context-row input[type="text"] { flex: 1; min-width: 0; padding: 5px 9px; font: 15px var(--mono); color: inherit; border: 1px solid var(--line); border-radius: 7px; background: var(--wait-bg); }
+  .context-row input[type="range"] { flex: 1; min-width: 90px; accent-color: var(--accent); }
+  .context-row output { width: 8.5em; font-weight: 600; }
+  .context-row .example { padding: 2px 9px; font: 13px var(--mono); }
+  .context-text { max-height: 170px; min-height: 52px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: 15px/1.9 var(--mono); overflow-wrap: anywhere; }
+  .context-text .in { background: #e8ecff; border-radius: 4px; padding: 1px 4px; }
+  .orders { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .orders th { padding: 0 8px 4px 0; font-size: 13px; font-weight: 400; color: var(--muted); text-align: left; }
+  .orders td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  .orders th:last-child, .orders td:last-child { padding-right: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .orders td:first-child { white-space: nowrap; }
+  .orders .never { color: var(--bad); }
+  .next { min-height: 170px; }
+  button.next-bar {
+    display: grid; grid-template-columns: minmax(70px, 28%) 1fr 52px; align-items: center; gap: 10px; width: 100%; height: 32px;
+    margin-bottom: 2px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: 14px var(--mono); text-align: left;
+  }
+  button.next-bar:hover, button.next-bar:focus-visible { background: #e8ecff; }
+  .next-bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .next-bar .track { height: 14px; border-radius: 3px; background: var(--wait-bg); overflow: hidden; }
+  .next-bar .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .next-bar .p { text-align: right; color: var(--muted); }
+  .next-title { margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+  .context-message { min-height: 1.5em; margin: 6px 0 0; font-size: 14px; color: var(--bad); }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 04: More Context</h1>
+  <a href="../../conventional/04-more-context/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <div class="demo-text" id="demo-text"></div>
+    <div id="demo-rows"></div>
+  </section>
+</div>
+
+<main>
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>In <a href="../03-ask-the-model/">Level 03</a> your model got stuck on <code>I ' s , I ' s ,</code>. It looks at only one token, so after <code>'</code> it has forgotten everything before it. Now let it look at the last 1, 2, 3 or 4 tokens of the <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener"><em>Friends</em> transcripts</a>. A run of <code>n</code> neighbouring tokens is called an <strong>n-gram</strong>, so a model with 4 tokens of context counts 5-grams.</p>
+      <p>For the first time, you will also <strong>measure</strong> how good a model is:</p>
+      <ul>
+        <li><strong>Test on unseen text.</strong> The last 10% of the transcripts stays hidden while counting. A model that has seen the test can simply remember the answers.</li>
+        <li><strong>Perplexity is the score.</strong> It says, roughly, how many tokens the model is torn between at each step. Lower is better.</li>
+        <li><strong>One zero ruins everything.</strong> If the model gives a test token a probability of 0, the score becomes infinite. So we mix: trust the long context 60%, and the shorter one with the rest. If the long context was never seen, use only the shorter one.</li>
+      </ul>
+      <p>The program below does all this in five steps, but each step has a bug. Fix them until all five checks turn green. <strong>Before you do, guess: how many tokens of context give the best score?</strong></p>
+      <p class="credit">One run takes 5 to 15 seconds, most of it for counting. Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! More context helped, and then it hurt. <a href="#context">See why in the panel below ↓</a> When you are done, go on to <a href="../05-word-vectors/">Level 05: Words as Vectors</a>.</div>
+    </div>
+
+    <div class="card output" style="margin-bottom:16px">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card context locked" id="context">
+      <h2>Context</h2>
+      <p class="context-locked">🔒 Pass all five checks to unlock this panel. It uses your own functions.</p>
+      <div class="context-body">
+        <h3>How much context is best?</h3>
+        <div id="scores"></div>
+        <p class="note">Perplexity on the hidden episodes, lower is better. The exact turning point depends on the mixing: with 50% instead of 60%, 3 tokens do a little better than 2. The pattern stays the same.</p>
+
+        <h3>Let it write</h3>
+        <div class="context-row">
+          <label for="start">Start with</label>
+          <input type="text" id="start" value="Joey :" spellcheck="false" autocapitalize="off" autocomplete="off">
+        </div>
+        <div class="context-row" id="examples">or try</div>
+        <div class="context-row">
+          <label for="size">Context</label>
+          <input type="range" id="size" min="2" max="5" step="1" value="3">
+          <output id="size-text" for="size"></output>
+        </div>
+        <div class="context-text" id="text"></div>
+        <p class="next-title" id="next-title"></p>
+        <div class="next" id="next"></div>
+        <div class="context-row">
+          <label for="temperature">Temperature</label>
+          <input type="range" id="temperature" min="0.1" max="3" step="0.1" value="1">
+          <output id="temperature-text" for="temperature"></output>
+        </div>
+        <div class="context-row">
+          <button id="greedy" title="Add 10 tokens, always the most frequent next one. The temperature makes no difference.">Greedy ×10</button>
+          <button id="sample" title="Add 10 tokens, picked at random at this temperature">Sample ×10</button>
+          <button id="clear" title="Remove everything after the start">Clear</button>
+        </div>
+        <p class="context-message" id="message" role="status"></p>
+
+        <p class="note">Sample picks the next token at random, and likely tokens are picked more often. The <strong>temperature</strong> works as in Level 03: low is close to Greedy, 1 uses the plain probabilities, and high gives rare tokens a better chance. Now make the context longer. With 4 tokens, 9 out of 10 contexts in training have only one known next token, so the temperature has nothing to change and the model mostly copies the script.</p>
+
+        <h3>What has the model seen?</h3>
+        <table class="orders">
+          <thead><tr><th>Context</th><th>In training</th><th>Trust</th></tr></thead>
+          <tbody id="orders"></tbody>
+        </table>
+        <p class="note">Greedy and Sample use only the top row. The score mixes the rows: each context that was seen gets 60% of the trust that is left, and one that was never seen gets none.</p>
+
+        <h3>Where next?</h3>
+        <p class="note">Counting can't use long contexts, because almost every long sequence is new. LLMs use thousands of tokens, so they must do something else. Many new sequences are <em>like</em> old ones: if the program knew that <code>two</code> and <code>three</code> are alike, a sequence never seen with <code>three</code> could borrow from the same one with <code>two</code>. But how can a program measure “alike”? <a href="../05-word-vectors/">Level 05: Words as Vectors →</a></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="text/plain" id="starter"># Level 04: More context
+# `text` holds the whole Friends transcripts file.
+import math
+import re
+from collections import Counter
+
+tokens = re.findall(r"\w+|[^\w\s]", text)
+
+# 1. Split. The last 10% is the test. The model must never
+#    learn from it, so only the part before it is for training.
+cut = int(len(tokens) * 0.9)
+train = tokens
+test = range(cut, len(tokens))   # the positions of the test tokens
+
+# 2. Count every run of n neighbouring tokens in the training part.
+def count_ngrams(tokens, n):
+    return Counter(zip(*[tokens[i:] for i in range(n)]))
+
+counts = {n: count_ngrams(train, n) for n in range(1, 6)}
+V = len(counts[1])   # the number of distinct training tokens
+
+# The context is the n-gram without its last token.
+# totals[n][context]: how many training n-grams start with it.
+# best[n][context]: its most frequent next token, as (-count, token).
+totals = {n: Counter() for n in range(2, 6)}
+best = {n: {} for n in range(2, 6)}
+for n in range(2, 6):
+    for gram, count in counts[n].items():
+        context, option = gram[:-1], (-count, gram[-1])
+        totals[n][context] += count
+        if context not in best[n] or option < best[n][context]:
+            best[n][context] = option
+
+# The share of test tokens whose n-gram (the n-1 tokens before it
+# and the token itself) was seen in training.
+def coverage(n):
+    seen = sum(tuple(tokens[i - n + 1:i]) in totals[n] for i in test)
+    return seen / len(test)
+
+# 3. The probability of a word after the history, looking at n-1 tokens.
+def prob(history, word, n, lam=0.6):
+    if n == 1:
+        # No context: how frequent is the word? The + 1 gives words that
+        # were never seen a small chance: V known words and 1 for the rest.
+        return (counts[1].get((word,), 0) + 1) / len(train)
+    # 4. Mix. Trust the long context by lam (60%), and the shorter one
+    #    with the rest. If the long one was never seen, skip it.
+    shorter = prob(history, word, n - 1, lam)
+    context = tuple(history[-(n - 1):])
+    total = totals[n].get(context, 0)
+    if total == 0:
+        return shorter
+    longer = counts[n].get(context + (word,), 0) / total
+    return (1 - lam) * longer + lam * shorter
+
+# The score on the test tokens. Lower is better.
+def perplexity(n, lam=0.6):
+    logs = sum(math.log(prob(tokens[i - 4:i], tokens[i], n, lam)) for i in test)
+    return math.exp(-logs / len(test))
+
+# 5. Write k tokens. Each one is the most frequent next token
+#    after the last n-1 tokens.
+def greedy(start, n, k=25):
+    output = list(start)
+    for _ in range(k):
+        found = best[2].get(tuple(output[-1:]))
+        if found is None:
+            break
+        output.append(found[1])
+    return output
+</script>
+
+<script type="text/plain" id="output-code">print("training tokens:", len(train))
+print("test tokens:", len(test))
+print("never seen in training:", sum((tokens[i],) not in counts[1] for i in test))
+for n in range(2, 6):
+    print(f"coverage, n = {n}: {100 * coverage(n):.1f}%")
+
+example = prob(["can", "I", "talk", "to"], "you", 5)
+print(f"P(you | can I talk to): {example:.3f}")
+
+scores = {n: perplexity(n) for n in range(1, 6)}
+for n in scores:
+    print(f"perplexity, n = {n}: {scores[n]:.1f}")
+print("greedy, n = 3:", " ".join(greedy(["Joey", ":"], 3)))
+
+# For the Context panel: write with randomness, as in Level 03.
+import random
+
+# Every possible next token with its probability, most likely first.
+def next_probs(history, n, temperature=1.0):
+    context = tuple(history[-(n - 1):])
+    if context not in totals[n]:
+        return []
+    options = [(-count, gram[-1]) for gram, count in counts[n].items()
+               if gram[0] == context[0] and gram[:-1] == context]
+    options.sort()
+    top = options[0][0]   # dividing by it keeps the numbers small
+    weights = [(count / top) ** (1 / temperature) for count, _ in options]
+    total = sum(weights)
+    return [(word, w / total) for (_, word), w in zip(options, weights)]
+
+def sample(start, n, k=25, temperature=1.0):
+    output = list(start)
+    for _ in range(k):
+        options = next_probs(output, n, temperature)
+        if not options:
+            break
+        words, weights = zip(*options)
+        output.append(random.choices(words, weights)[0])
+    return output
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=4"></script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  const GREEDY = "Joey : ( entering ) Hey ! Rachel : Oh , I ' m sorry , I ' m sorry , I ' m sorry , I";
+  const four = (r, name) => [2, 3, 4, 5].map((n) => r[name + n] ?? nothing).join(", ");
+
+  const checks = [
+    {
+      q: "How many tokens are for training and for the test, and how many test tokens were never seen in training?",
+      got: (r) => `training ${r.train ?? nothing}, test ${r.test ?? nothing}, never seen ${r.unknown ?? nothing}`,
+      pass: (r) => r.train === "1152583" && r.test === "128065" && r.unknown === "1820",
+      hint: "Real new text always has some new words. If the model has seen every test token, it has read the test. Which tokens does train hold? tokens[:5] is a list of the first 5 tokens.",
+    },
+    {
+      q: "What share of the test n-grams was seen in training, for n = 2, 3, 4 and 5?",
+      got: (r) => four(r, "coverage"),
+      pass: (r) => four(r, "coverage") === "87.4%, 63.5%, 39.9%, 21.9%",
+      hint: "The n-gram is the token together with the n-1 tokens before it. A slice such as tokens[2:5] stops before position 5. Is the token at position i included? And which table holds whole n-grams: totals or counts?",
+    },
+    {
+      q: "What is the perplexity without any context (n = 1)?",
+      got: (r) => r.score1 ?? nothing,
+      pass: (r) => r.score1 === "366.9",
+      hint: "The probabilities of all words must add up to 1. Every one of the V training words gets 1 extra count, and so does the group of all unknown words. If the counts on top grow, what must the number below the line do?",
+    },
+    {
+      q: "What is the perplexity with 1, 2, 3 and 4 tokens of context (n = 2 to 5)?",
+      got: (r) => four(r, "score"),
+      pass: (r) => four(r, "score") === "95.3, 70.8, 74.3, 82.2",
+      hint: "lam is 0.6, the trust in the longer context. Read the last line of prob: which of the two guesses gets 60%?",
+    },
+    {
+      q: "What does the model write after 'Joey :' with 2 tokens of context (n = 3)?",
+      got: (r) => r.greedy ?? nothing,
+      pass: (r) => r.greedy === GREEDY,
+      hint: "This looks like the loop from Level 03, where the model saw only one token. Does greedy use its n? The context is the last n-1 tokens. prob shows how to cut them out.",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "train = tokens\n", good: "train = tokens[:cut]\n",
+      why: "Train only on the tokens before the cut. The model had read the test, so its scores were far too good.",
+    },
+    {
+      bad: "tuple(tokens[i - n + 1:i]) in totals[n]", good: "tuple(tokens[i - n + 1:i + 1]) in counts[n]",
+      why: "Look up the whole n-gram, with the test token itself. The line looked up only the context before it.",
+    },
+    {
+      bad: "/ len(train)\n", good: "/ (len(train) + V + 1)\n",
+      why: "Every known word and the unknown ones got 1 extra count, so the total must grow by V + 1. Otherwise the probabilities add up to more than 1.",
+    },
+    {
+      bad: "(1 - lam) * longer + lam * shorter", good: "lam * longer + (1 - lam) * shorter",
+      why: "Give 60% to the longer context and the rest to the shorter one. They were swapped.",
+    },
+    {
+      bad: "best[2].get(tuple(output[-1:]))", good: "best[n].get(tuple(output[-(n - 1):]))",
+      why: "Look at the last n-1 tokens. The line always looked at only one, whatever n was.",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    names = {"training tokens": "train", "test tokens": "test", "never seen in training": "unknown", "greedy, n = 3": "greedy"}
+    for n in range(1, 6):
+        names[f"coverage, n = {n}"] = f"coverage{n}"
+        names[f"perplexity, n = {n}"] = f"score{n}"
+    result = {}
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label in names:
+            result[names[label]] = value.strip()
+    return result
+`;
+
+  // ---------- The "Context" panel, which uses the learner's own code ----------
+
+  const $ = (id) => document.getElementById(id);
+  const startEl = $("start"), sizeEl = $("size"), tempEl = $("temperature");
+  const writers = [$("greedy"), $("sample")];
+  const LAM = 0.6;
+  const EXAMPLES = ["Joey :", "can I talk to", "The chocolates aren '"];
+  let added = [];              // the tokens after the start
+  let version = 0;             // changes with the text, so late answers are dropped
+  let asking = null, askAgain = false;
+
+  const el = (tag, className = "", text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+  const number = (n) => n.toLocaleString("en-US");
+  const plural = (k) => `${k} token${k === 1 ? "" : "s"}`;
+  const n = () => Number(sizeEl.value);
+  const temperature = () => Number(tempEl.value).toFixed(1);
+  // The token rule of the program, for JavaScript.
+  const text = () => [...(startEl.value.match(/[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]/gu) ?? []), ...added];
+  // A list of strings in JSON is also a valid Python list.
+  const py = (tokens) => JSON.stringify(tokens);
+
+  function lock() {
+    version++;
+    $("context").classList.add("locked");
+  }
+
+  async function unlock() {
+    const asked = ++version;
+    try {
+      const scores = await Level.callCode("[scores[n] for n in range(1, 6)]");
+      if (asked !== version) return;
+      drawScores(scores);
+      $("context").classList.remove("locked");
+      await refresh();
+    } catch (e) { if (asked === version) $("message").textContent = e.message; }
+  }
+
+  function drawScores(scores) {
+    const lowest = Math.min(...scores), highest = Math.max(...scores);
+    $("scores").replaceChildren(...scores.map((score, k) => {
+      const row = el("div", score === lowest ? "score best" : "score"), track = el("span"), fill = el("span", "fill");
+      fill.style.width = 100 * score / highest + "%";
+      track.append(fill);
+      row.append(el("span", "", k ? plural(k) : "none"), track, el("span", "v", score.toFixed(1) + (score === lowest ? " best" : "")));
+      return row;
+    }));
+  }
+
+  // Show the text, what may come next and, for every context length, what
+  // training knows about it. While one answer is on its way, any number of
+  // changes (such as a moving slider) lead to only one more question.
+  function refresh() {
+    version++;
+    askAgain = true;
+    drawText();
+    asking ??= askPython().finally(() => { asking = null; });
+    return asking;
+  }
+
+  function drawText() {
+    const tokens = text(), size = n() - 1, from = tokens.length - size;
+    $("size-text").textContent = `${plural(size)} (n = ${size + 1})`;
+    $("temperature-text").textContent = temperature();
+    $("text").replaceChildren(...tokens.flatMap((t, i) => [el("span", i >= from ? "in" : "", t), " "]));
+    $("text").scrollTop = added.length ? $("text").scrollHeight : 0;
+    writers.forEach((b) => { b.disabled = true; });
+  }
+
+  async function askPython() {
+    while (askAgain) {
+      askAgain = false;
+      const tokens = text(), size = n() - 1, list = py(tokens);
+      try {
+        // For every n, longest first: [how often the context was seen, its best next token and count].
+        const [rows, [possible, top]] = await Level.callCode(`[
+          [[totals[m].get(c, 0), best[m].get(c)] for m in range(${size + 1}, 1, -1) for c in [tuple(${list}[-(m - 1):])]],
+          [[len(p), p[:5]] for p in [next_probs(${list}, ${size + 1}, ${temperature()})]][0]]`);
+        if (askAgain) continue;
+        drawOrders(tokens, rows);
+        drawNext(possible, top);
+        writers.forEach((b) => { b.disabled = !possible; });
+        $("message").textContent = tokens.length < size ? `The text needs at least ${plural(size)}. Write more or make the context shorter.`
+          : !possible ? "The model has nothing to say: this context was never seen. Make it shorter." : "";
+      } catch (e) {
+        if (!askAgain) $("message").textContent = e.message;
+      }
+    }
+  }
+
+  // The most likely next tokens at this temperature. A click adds one.
+  function drawNext(possible, top) {
+    $("next-title").textContent = !possible ? "" : possible === 1 ? "Only one token ever came next:"
+      : `Most likely of ${number(possible)} possible next tokens. Click one to add it:`;
+    $("next").replaceChildren(...top.map(([word, p]) => {
+      const bar = el("button", "next-bar"), track = el("span", "track"), fill = el("span", "fill");
+      bar.title = `Add ${Level.repr(word)}`;
+      fill.style.width = 100 * p + "%";
+      track.append(fill);
+      bar.append(el("span", "name", word), track, el("span", "p", p.toFixed(3)));
+      bar.addEventListener("click", async () => {
+        const focused = document.activeElement === bar;
+        added.push(word);
+        await refresh();
+        if (focused) $("next").querySelector("button")?.focus({ preventScroll: true });
+      });
+      return bar;
+    }));
+  }
+
+  function drawOrders(tokens, rows) {
+    let left = 1;   // the trust that the longer contexts have left over
+    const line = (name, context, seen, trust, never) => {
+      const row = el("tr"), first = el("td", "", name), second = el("td", never ? "never" : "", seen);
+      if (context) second.prepend(el("code", "", context), " ");
+      row.append(first, second, el("td", "", `${Math.round(100 * trust)}%`));
+      return row;
+    };
+    const lines = rows.map(([total, best], i) => {
+      const k = rows.length - i;
+      if (tokens.length < k) return line(plural(k), "", "the text is too short", 0, false);
+      const context = tokens.slice(-k).join(" ");
+      if (!total) return line(plural(k), context, "never seen", 0, true);
+      const trust = LAM * left;
+      left -= trust;
+      const often = total === 1 ? "seen once" : `seen ${number(total)} times`;
+      return line(plural(k), context, `${often}, most often before ${best[1]} (${number(-best[0])}×)`, trust, false);
+    });
+    lines.push(line("none", "", "only how frequent each token is", left, false));
+    $("orders").replaceChildren(...lines);
+  }
+
+  // Let the learner's greedy() or the locked sample() add 10 tokens.
+  async function write(button, expression) {
+    const asked = ++version, before = text().length;
+    writers.forEach((b) => { b.disabled = true; });
+    try {
+      const longer = await Level.callCode(expression);
+      if (asked !== version) return;
+      added.push(...longer.slice(before));   // the first ones are already there
+      await refresh();
+      button.focus({ preventScroll: true });
+    } catch (e) { if (asked === version) $("message").textContent = e.message; }
+  }
+
+  function restart() {
+    added = [];
+    refresh();
+  }
+
+  EXAMPLES.forEach((example) => {
+    const b = el("button", "example", example);
+    b.addEventListener("click", () => { startEl.value = example; restart(); });
+    $("examples").append(b);
+  });
+  startEl.addEventListener("input", restart);
+  sizeEl.addEventListener("input", refresh);
+  $("clear").addEventListener("click", restart);
+  tempEl.addEventListener("input", refresh);
+  const [greedyBtn, sampleBtn] = writers;
+  greedyBtn.addEventListener("click", () => write(greedyBtn, `greedy(${py(text())}, ${n()}, 10)`));
+  sampleBtn.addEventListener("click", () => write(sampleBtn, `sample(${py(text())}, ${n()}, 10, ${temperature()})`));
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-04/python-v1",
+    timeLimitMs: 30000,
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: unlock,
+    onChange: lock,
+  });
+})();
+</script>
+<script>
+// The goal animation: two lines from the hidden episodes. For one of them more
+// context makes the model certain, for the other the long contexts are new.
+(() => {
+  // Real counts from the training part, for 1 to 4 tokens of context:
+  // [how often the next token followed the context, how often the context occurs].
+  const HELPS = { context: ["can", "I", "talk", "to"], next: "you", counts: [[378, 17141], [115, 328], [29, 37], [20, 20]] };
+  const NEW = { context: ["The", "chocolates", "aren", "'"], next: "t", counts: [[4128, 22327], [53, 53], [0, 0], [0, 0]] };
+  const textEl = document.getElementById("demo-text"), rowsEl = document.getElementById("demo-rows");
+  const number = (n) => n.toLocaleString("en-US");
+  const rows = [1, 2, 3, 4].map((k) => {
+    const row = document.createElement("div");
+    row.innerHTML = `<span class="name">${k} token${k > 1 ? "s" : ""} of context</span><span class="track"><span class="fill"></span></span><span class="n"></span><span class="p"></span>`;
+    rowsEl.append(row);
+    return row;
+  });
+
+  function setLine({ context, next }) {
+    textEl.replaceChildren(...[...context, next].map((token, i) => {
+      const tile = document.createElement("span");
+      tile.className = i < context.length ? "tile" : "tile next";
+      tile.textContent = token;
+      return tile;
+    }));
+    rows.forEach((row) => {
+      row.className = "demo-row";
+      row.querySelector(".fill").style.width = 0;
+    });
+  }
+
+  // Look at the last k tokens and show how often the next one followed them.
+  function look({ context, counts }, k) {
+    const [count, total] = counts[k - 1], row = rows[k - 1], share = total ? count / total : 0;
+    [...textEl.children].forEach((tile, i) => tile.classList.toggle("seen", i < context.length && i >= context.length - k));
+    row.classList.add("on");
+    row.classList.toggle("unseen", !total);
+    row.querySelector(".fill").style.width = 100 * share + "%";
+    row.querySelector(".n").textContent = total ? `${number(count)} of ${number(total)}` : "never seen";
+    row.querySelector(".p").textContent = total ? share.toFixed(3) : "";
+  }
+
+  Level.demo(async ({ sleep, caption }) => {
+    setLine(HELPS);
+    caption("1 · A line from an episode the model has never seen. How likely does it think 'you' is?");
+    await sleep(3400);
+    caption("2 · It looks at one token, as in Level 03. After 'to' almost anything can follow.");
+    look(HELPS, 1);
+    await sleep(3200);
+    caption("3 · With every extra token of context it gets more certain");
+    for (const k of [2, 3, 4]) { look(HELPS, k); await sleep(1700); }
+    await sleep(1600);
+
+    setLine(NEW);
+    caption("4 · Another line from the hidden episodes. Again, more context helps at first …");
+    await sleep(1600);
+    for (const k of [1, 2]) { look(NEW, k); await sleep(1700); }
+    caption("5 · … but nobody ever said 'chocolates aren't' before. Counting knows nothing about new sequences.");
+    for (const k of [3, 4]) { look(NEW, k); await sleep(1700); }
+    await sleep(2200);
+    caption("6 · So the model falls back to the longest context that it has seen");
+    rows[1].classList.add("used");
+    [...textEl.children].forEach((tile, i) => tile.classList.toggle("seen", i === 2 || i === 3));
+    await sleep(3400);
+    caption("How much context is best? Fix the code and measure it.");
+  });
+})();
+</script>
+</body>
+</html>

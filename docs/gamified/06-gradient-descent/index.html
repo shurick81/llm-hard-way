@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 06: Learning by Small Steps · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Goal animation stage */
+  #demo-hill { display: block; width: 100%; max-height: 300px; font: 15px system-ui, sans-serif; }
+
+  textarea#code { min-height: 1900px; }
+  .brief a, .play-card a { color: var(--accent); }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief details pre { margin: 8px 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; }
+  .brief ul, .brief ol { margin: 0 0 8px; padding-left: 22px; }
+  .sizes { padding: 16px 18px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes p, .play-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* The training playground */
+  .play-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .play-card { padding: 16px 18px; }
+  .play-card.locked .play-body { display: none; }
+  .play-card:not(.locked) .play-locked { display: none; }
+  .play-locked { margin: 0; color: var(--muted); }
+  .play-card .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .play-card .row label { font-weight: 600; }
+  .play-card input[type=range] { flex: 1 1 200px; min-width: 0; max-width: 460px; accent-color: var(--accent); }
+  .play-card input[type=text] { width: 9em; font: 14px var(--mono); padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; }
+  #lr-label { min-width: 11.5em; }
+  #word-msg { font-size: 14px; color: var(--bad); }
+  .play-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+  @media (max-width: 900px) { .play-grid { grid-template-columns: minmax(0, 1fr); } }
+  .play-card h3 { font-size: 14px; margin: 14px 0 6px; }
+  .play-grid svg { display: block; width: 100%; font: 14px system-ui, sans-serif; }
+  #say { min-height: 3em; margin: 4px 0 0; }
+  #say.bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 06: Learning by Small Steps</h1>
+  <a href="../../conventional/06-gradient-descent/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <svg id="demo-hill" viewBox="0 0 1000 300" role="img" aria-label="A ball moves step by step to the lowest point of a valley. The height is the loss, and the lowest point is the real share."></svg>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>So far, your models <strong>counted</strong>. Why don't LLMs simply count too? Because counting only knows what it has already seen. In Level 04, with just 4 tokens of context, only 21.9% of the sequences in the test text had occurred in training. LLMs look at thousands of tokens, so almost every context is new, and a table of counts has nothing to say about it.</p>
+      <p><strong>Counting memorizes. Learning finds patterns.</strong> A table needs a separate entry for every context, so it keeps growing, and it still has no entry for a new one. An LLM has a fixed set of numbers that it uses for <em>every</em> context. That forces it to find what contexts have in common: that <code>two</code> and <code>three</code> are used alike, or that a question often gets an answer. What it learns from one sentence can then help with another.</p>
+      <p>A number that helps with many contexts at once isn't the count of anything, so the model has to <strong>learn</strong> it. It starts knowing nothing and repeats one small loop:</p>
+      <ol>
+        <li><strong>Guess</strong> the next token.</li>
+        <li><strong>Measure</strong> how wrong the guess was. This number is the <strong>loss</strong>.</li>
+        <li><strong>Move</strong> every number in the model a little, so that the loss gets smaller.</li>
+      </ol>
+      <p>Which way to move? The <strong>gradient</strong> says which way is uphill, so we go the other way. How far? That is the <strong>learning rate</strong>.</p>
+      <p>To see how it works, let's start with a question so small that counting can answer it too: <strong>what comes after <code>How</code> in <em>Friends</em>?</strong> In Level 03 you counted it: <code>do</code> 0.112, <code>about</code> 0.081. Now a program starts with no idea, and has to find the same numbers by itself.</p>
+      <details>
+        <summary>How do we measure "wrong"?</summary>
+        <p>We look at the probability the model gave to the token that really came, and take <code>−ln</code> of it. Think of it as surprise:</p>
+        <pre>gave it 1.00  →  surprise 0
+gave it 0.50  →  surprise 0.69
+gave it 0.10  →  surprise 2.30
+gave it 0.01  →  surprise 4.61</pre>
+        <p>The loss is the average surprise. In LLM papers and code, the surprise of one guess is called <strong>negative log-likelihood (NLL)</strong>, and the average is the <strong>cross-entropy loss</strong>.</p>
+      </details>
+      <details>
+        <summary>What do sigmoid and softmax do?</summary>
+        <p>The numbers <code>z</code> in a model can be anything, such as −7 or 12. Probabilities can't. <strong>Sigmoid</strong> turns one number into a probability between 0 and 1. <strong>Softmax</strong> turns a list of numbers into probabilities that add up to 1. In both, a bigger number gives a bigger probability.</p>
+      </details>
+      <details>
+        <summary>Why is the gradient just "predicted − real"?</summary>
+        <p>If the model says 0.50 and the real share is 0.11, the gradient is 0.39. It is positive, so the number must go down. If the guess is too low, the gradient is negative and the number goes up. If the guess is right, the gradient is 0 and nothing moves.</p>
+        <p>The formula comes from calculus, but you don't need any here. In step 3 the program checks it by trying: nudge a number, and see how the loss changes.</p>
+      </details>
+      <p>The program below has five steps, and each has one bug. Fix them until all five checks turn green. <strong>Then the training playground under the code unlocks, and you can watch your own code learn.</strong></p>
+      <p class="credit">Dataset: <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">the transcripts of every <em>Friends</em> episode</a>, from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! Your program learned what you had counted. <a href="#playground">Watch it learn in the playground ↓</a> Then go on to <a href="../07-neural-bigram/">Level 07: Neural Bigram</a>, which does the same for every word at once.</div>
+    </div>
+
+    <div class="card output" style="margin-bottom:16px">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>How many numbers does a model learn?</h2>
+      <table>
+        <thead><tr><th>Model</th><th>Learned numbers</th></tr></thead>
+        <tbody>
+          <tr class="ours"><td>Yours, step 2</td><td>1</td></tr>
+          <tr class="ours"><td>Yours, steps 3 to 5</td><td>23,256</td></tr>
+          <tr><td><a href="../11-tiny-gpt/">Tiny GPT, Level 11</a></td><td>1,057,536</td></tr>
+          <tr><td>GPT-2 small (2019)</td><td>about 124 million</td></tr>
+          <tr><td>GPT-3 175B (2020)</td><td>175 billion</td></tr>
+        </tbody>
+      </table>
+      <p>All of them learn with the same loop: guess, measure, move. Bigger models need a much longer gradient formula, and they look at only a small part of the text in each step.</p>
+    </div>
+  </section>
+</main>
+
+<div class="play-wrap" id="playground">
+  <section class="card play-card locked" id="play-card">
+    <h2>Training playground</h2>
+    <p class="play-locked">🔒 Pass all five checks to unlock this playground. It trains with your own code.</p>
+    <div class="play-body">
+      <form class="row" id="word-form"><label for="word">What comes after</label><input type="text" id="word" value="How" spellcheck="false" autocapitalize="off" autocomplete="off"><button>Learn this word</button><span id="word-msg" role="status"></span></form>
+      <div class="row"><label for="lr" id="lr-label"></label><input type="range" id="lr" min="-1" max="3" step="0.1" value="0"></div>
+      <div class="row"><button class="primary" id="play">▶ Play</button><button id="step">One step</button><button id="again">Start again</button><strong id="when"></strong></div>
+      <p id="say"></p>
+      <div class="play-grid">
+        <div>
+          <h3 id="bars-title"></h3>
+          <svg id="bars" viewBox="0 0 600 330" role="img" aria-label="Learned probabilities of the most common next tokens, with a mark at each counted share"></svg>
+          <p class="note">Blue bar: what the model believes now. Black mark: the counted share it should reach. <span id="unseen"></span></p>
+        </div>
+        <div>
+          <h3>Loss after every step</h3>
+          <svg id="curve" viewBox="0 0 600 330" role="img" aria-label="Loss after every training step, with a line at the lowest possible loss"></svg>
+          <p class="note">Dashed line: the lowest possible loss, which the counted shares would get. Grey curve: your run before this one.</p>
+        </div>
+      </div>
+      <p class="note"><strong>Try this:</strong> compare the learning rates 1 and 10. Then go to 1,000. Then learn <code>Central</code>, which is almost always followed by the same token, and <code>Joey</code>, which is followed by 491 different ones.</p>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="starter"># Level 06: Learning by small steps
+# `text` holds the whole Friends transcripts file.
+import math
+import re
+from collections import Counter
+import numpy as np
+
+tokens = re.findall(r"\w+|[^\w\s]", text)
+vocab = sorted(set(tokens))
+idx = {w: i for i, w in enumerate(vocab)}
+V = len(vocab)
+
+# 1. The real answer, by counting: for every token in the
+#    vocabulary, its share of the tokens right AFTER `word`.
+def targets(word):
+    after = Counter(a for a, b in zip(tokens, tokens[1:]) if b == word)
+    shares = np.zeros(V)
+    for w, n in after.items():
+        shares[idx[w]] = n
+    return shares / shares.sum()
+
+f = targets("How")
+F = float(f[idx["do"]])     # the share of `do`
+
+# 2. Learn ONE number: how likely is `do` after `How`?
+#    The model is z. Its guess is p = sigmoid(z).
+def sigmoid(z):
+    return 1 / (1 + math.exp(-z))
+
+# How wrong is the guess? The average surprise.
+def loss1(z):
+    p = sigmoid(z)
+    return -(F * math.log(p) + (1 - F) * math.log(1 - p))
+
+# Which way is uphill? Predicted minus real.
+def grad1(z):
+    return sigmoid(z) - F
+
+# Walk DOWNHILL until the guess is almost right. Count the steps.
+def steps_to_learn(lr, limit=10000):
+    z = 0.0
+    for step in range(1, limit + 1):
+        z = z + lr * grad1(z)
+        if abs(sigmoid(z) - F) < 0.001:
+            return step
+    return None
+
+# 3. Learn ALL next tokens: z is now a list, one number per token.
+#    Softmax turns it into probabilities that add up to 1.
+def softmax(z):
+    e = np.exp(z - z.max())
+    return e / e.sum()
+
+def loss(z):
+    seen = f > 0
+    return float(-(f[seen] * np.log(softmax(z)[seen])).sum())
+
+def grad(z):
+    return softmax(z) - f
+
+# Is grad right? Measure it: nudge number i a tiny bit up and a
+# tiny bit down. Slope = change of the loss / distance between
+# the two points.
+def numeric_grad(z, i, eps=1e-5):
+    up, down = z.copy(), z.copy()
+    up[i] += eps
+    down[i] -= eps
+    return (loss(up) - loss(down)) / eps
+
+# 4. Train. Every training starts from zeros: all tokens are
+#    equally likely. Returns the final z and all the losses.
+zeros = np.zeros(V)
+
+def train(lr, steps):
+    z = zeros
+    losses = []
+    for _ in range(steps):
+        z -= lr * grad(z)       # changes the numbers inside z
+        losses.append(loss(z))
+    return z, losses
+
+# 5. Perplexity, as in Level 04: between how many equally likely
+#    tokens is the model torn? The loss uses ln, whose base is e.
+def perplexity(mean_loss):
+    return 2 ** mean_loss
+</script>
+
+<script type="text/plain" id="output-code">print("different tokens after How:", int((f > 0).sum()))
+print(f"real share: do {f[idx['do']]:.4f}, about {f[idx['about']]:.4f}")
+
+for lr in 0.1, 1, 10:
+    print(f"one number, learning rate {lr}: steps", steps_to_learn(lr))
+
+z = np.zeros(V)
+z[idx["do"]] = 1
+for w in "do", "about", "Pivot":
+    print(f"gradient of {w}: formula {grad(z)[idx[w]]:.6f}, measured {numeric_grad(z, idx[w]):.6f}")
+
+for lr in 1, 10:
+    z, losses = train(lr, 1000)
+    p = softmax(z)
+    print(f"loss, learning rate {lr}: {losses[9]:.4f}, {losses[99]:.4f}, {losses[999]:.4f}")
+    print(f"learned, learning rate {lr}: do {p[idx['do']]:.4f}, about {p[idx['about']]:.4f}")
+
+seen = f > 0
+lowest = float(-(f[seen] * np.log(f[seen])).sum())
+print(f"loss before the first step: {loss(np.zeros(V)):.4f}")
+print(f"lowest possible loss: {lowest:.4f}")
+print(f"perplexity at the lowest loss: {perplexity(lowest):.2f}")
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=4"></script>
+<script>
+// Adds an SVG element to a parent.
+const mk = (parent, tag, at, text) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in at) e.setAttribute(k, at[k]);
+  if (text != null) e.textContent = text;
+  parent.append(e);
+  return e;
+};
+
+// The goal animation: step 2 of the level, computed for real.
+(() => {
+  const F = 94 / 840, LOWEST = Math.log(F / (1 - F));
+  const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+  const loss = (z) => F * Math.log(1 + Math.exp(-z)) + (1 - F) * Math.log(1 + Math.exp(z));
+  const svg = document.getElementById("demo-hill");
+  const NEAR = [-5, 1.6], FAR = [-13, 3];
+  const Y = (v) => 262 - v * 125;
+
+  function draw([from, to], z, trail) {
+    const X = (v) => 40 + 920 * (v - from) / (to - from), low = X(LOWEST);
+    svg.replaceChildren();
+    const curve = Array.from({ length: 121 }, (_, i) => from + (to - from) * i / 120).filter((v) => Y(loss(v)) > 8);
+    mk(svg, "polyline", { points: curve.map((v) => `${X(v)},${Y(loss(v))}`).join(" "), fill: "none", stroke: "#c9c6bb", "stroke-width": 4 });
+    mk(svg, "line", { x1: low, x2: low, y1: Y(loss(LOWEST)) + 6, y2: 262, stroke: "#1b8a4b", "stroke-width": 2, "stroke-dasharray": "4 4" });
+    mk(svg, "text", { x: low, y: 282, "text-anchor": "middle", fill: "#1b8a4b", "font-weight": 600 }, "real share: 11.2%");
+    mk(svg, "text", { x: 40, y: 24, fill: "#6b6a64" }, "height = loss: how wrong the guess is");
+    trail.forEach((v) => mk(svg, "circle", { cx: X(v), cy: Y(loss(v)), r: 5, fill: "#3d5afe", opacity: .3 }));
+    const x = X(z), y = Y(loss(z));
+    mk(svg, "circle", { cx: x, cy: y - 9, r: 11, fill: "#3d5afe" });
+    mk(svg, "text", { x: Math.max(75, Math.min(925, x)), y: y - 30, "text-anchor": "middle", fill: "#1d1d1b", "font-weight": 700 }, `guess: ${(100 * sigmoid(z)).toFixed(1)}%`);
+  }
+
+  Level.demo(async ({ sleep, caption, reduced }) => {
+    // Walk with one learning rate. The ball glides along the curve.
+    async function walk(view, lr, steps, pause) {
+      let z = 0;
+      const trail = [];
+      for (let s = 0; s < steps; s++) {
+        const next = z - lr * (sigmoid(z) - F), n = reduced ? 1 : 8;
+        trail.push(z);
+        for (let i = 1; i <= n; i++) { draw(view, z + (next - z) * i / n, trail); await sleep(30); }
+        z = next;
+        await sleep(pause);
+      }
+    }
+    draw(NEAR, 0, []);
+    caption("How likely is “do” after “How”? The program has no idea, so it guesses 50%."); await sleep(3500);
+    caption("It feels which way is downhill and takes a small step. And again, and again.");
+    await walk(NEAR, 1, 22, 20); await sleep(1800);
+    caption("Steps that are too big jump over the lowest point, back and forth.");
+    draw(FAR, 0, []); await sleep(900);
+    await walk(FAR, 30, 10, 350); await sleep(1500);
+    caption("With a good step size it arrives after 5 steps. Nobody told it the way. This is how LLMs learn.");
+    draw(NEAR, 0, []); await sleep(900);
+    await walk(NEAR, 10, 5, 600);
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  // Are the numbers in a printed line the expected ones, to 4 decimal places?
+  const numbers = (s) => (s?.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+  const near = (s, want, tolerance = 0.00011) => {
+    const got = numbers(s);
+    return got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < tolerance);
+  };
+
+  const checks = [
+    {
+      q: "How many different tokens come after 'How', and what are the shares of 'do' and 'about'?",
+      got: (r) => `${r.kinds ?? nothing}; ${r.shares ?? nothing}`,
+      pass: (r) => r.kinds === "74" && near(r.shares, [0.1119, 0.0810]),
+      hint: "zip(tokens, tokens[1:]) gives pairs (a, b), where b comes right after a. We want the tokens after the word. So which of the two must be the word, and which one do we count?",
+    },
+    {
+      q: "How many steps does one number need, with the learning rates 0.1, 1 and 10?",
+      got: (r) => `0.1: ${r.steps01 ?? nothing}; 1: ${r.steps1 ?? nothing}; 10: ${r.steps10 ?? nothing}`,
+      pass: (r) => r.steps01 === "471" && r.steps1 === "45" && r.steps10 === "5",
+      hint: "None means that it never arrived. The gradient points uphill, to a bigger loss. We want to go downhill. Look at the line that changes z.",
+    },
+    {
+      q: "Does the formula for the gradient agree with the measured slope?",
+      got: (r) => `do: ${r.gradDo ?? nothing}; about: ${r.gradAbout ?? nothing}; Pivot: ${r.gradPivot ?? nothing}`,
+      pass: (r) => near(r.gradDo, [-0.111788, -0.111788], 2e-6) && near(r.gradAbout, [-0.080909, -0.080909], 2e-6) && near(r.gradPivot, [0.000043, 0.000043], 2e-6),
+      hint: "The measured slopes are exactly twice the formula. One point is eps above z[i], the other is eps below. How far apart are the two points?",
+    },
+    {
+      q: "What is the loss after 10, 100 and 1,000 steps, and which probabilities were learned?",
+      got: (r) => `1: ${r.loss1 ?? nothing}, ${r.learned1 ?? nothing}; 10: ${r.loss10 ?? nothing}, ${r.learned10 ?? nothing}`,
+      pass: (r) => near(r.loss1, [9.5149, 5.5478, 3.6690]) && near(r.learned1, [0.1114, 0.0804])
+        && near(r.loss10, [5.5231, 3.6687, 3.3035]) && near(r.learned10, [0.1117, 0.0808]),
+      hint: "The second training must start from zeros again, but it seems to go on where the first one stopped. z = zeros doesn't make a new list: both names mean the same one, so changing z also changes zeros. numeric_grad shows how to make a copy.",
+    },
+    {
+      q: "Where does the loss start, what is the lowest it can get, and which perplexity is that?",
+      got: (r) => `start: ${r.start ?? nothing}; lowest: ${r.lowest ?? nothing}; perplexity: ${r.perplexity ?? nothing}`,
+      pass: (r) => near(r.start, [10.0543]) && near(r.lowest, [3.2901]) && near(r.perplexity, [26.85], 0.011),
+      hint: "To undo a logarithm, raise its base to that power. The loss uses the natural logarithm, and its base is e, not 2. Python has math.exp(x) for e to the power of x.",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "Counter(a for a, b in zip(tokens, tokens[1:]) if b == word)", good: "Counter(b for a, b in zip(tokens, tokens[1:]) if a == word)",
+      why: "Count b, the token after the word. The line counted the tokens before it.",
+    },
+    {
+      bad: "z = z + lr * grad1(z)", good: "z = z - lr * grad1(z)",
+      why: "Subtract the gradient. It points uphill, and we want the loss to go down.",
+    },
+    {
+      bad: "(loss(up) - loss(down)) / eps", good: "(loss(up) - loss(down)) / (2 * eps)",
+      why: "The two points are 2 * eps apart: one step up and one step down.",
+    },
+    {
+      bad: "z = zeros\n", good: "z = zeros.copy()\n",
+      why: "Start from a fresh copy. Without it, training changed `zeros` itself, and the next training went on from there.",
+    },
+    {
+      bad: "return 2 ** mean_loss", good: "return math.exp(mean_loss)",
+      why: "The loss uses ln, the logarithm with base e, so e undoes it, not 2.",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    names = {
+        "different tokens after How": "kinds", "real share": "shares",
+        "one number, learning rate 0.1": "steps01", "one number, learning rate 1": "steps1", "one number, learning rate 10": "steps10",
+        "gradient of do": "gradDo", "gradient of about": "gradAbout", "gradient of Pivot": "gradPivot",
+        "loss, learning rate 1": "loss1", "learned, learning rate 1": "learned1",
+        "loss, learning rate 10": "loss10", "learned, learning rate 10": "learned10",
+        "loss before the first step": "start", "lowest possible loss": "lowest", "perplexity at the lowest loss": "perplexity",
+    }
+    result = {}
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label in names:
+            result[names[label]] = value.strip().removeprefix("steps ")
+    return result
+`;
+
+  // ---------- The playground, trained with the learner's own code ----------
+
+  // These helpers are added to the learner's variables after a run that passed.
+  // They only call the learner's targets, softmax, loss, grad and perplexity.
+  const HELPERS = `
+def _play_state(losses):
+    p = softmax(_play_z)
+    finite = [x if math.isfinite(x) else None for x in losses]
+    return {"losses": finite, "p": [float(p[i]) for i in _play_top], "unseen": float(p[f == 0].sum())}
+
+def _play_new(word):
+    global f, _play_z, _play_top
+    if word not in idx:
+        return {"problem": "is not in the transcripts. Capital letters matter."}
+    with np.errstate(all="ignore"):
+        shares = targets(word)
+    if not shares.sum() > 0:
+        return {"problem": "is never followed by another token."}
+    f = shares
+    _play_z = np.zeros(V)
+    _play_top = [int(i) for i in np.argsort(-f, kind="stable")[:10] if f[i] > 0]
+    seen = f[f > 0]
+    lowest = abs(float((seen * np.log(seen)).sum()))
+    return {"words": [vocab[i] for i in _play_top], "shares": [float(f[i]) for i in _play_top],
+            "kinds": len(seen), "others": V - len(seen), "lowest": lowest,
+            "perplexity": float(perplexity(lowest)), **_play_state([loss(_play_z)])}
+
+def _play_steps(lr, n):
+    global _play_z
+    losses = []
+    with np.errstate(all="ignore"):
+        for _ in range(n):
+            _play_z = _play_z - lr * grad(_play_z)
+            losses.append(loss(_play_z))
+            if not math.isfinite(losses[-1]):
+                break
+        return _play_state(losses)
+`;
+
+  const $ = (id) => document.getElementById(id);
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const count = (n) => n.toLocaleString("en");
+  let run = null;        // what is being learned: words, shares, lowest, p, losses, …
+  let before = null;     // the losses of the run before, for comparison
+  let version = 0;       // changes with every new run, so late answers are dropped
+  let playing = false, busy = false;
+  let lastPlay = 0;      // only the newest Play loop goes on
+
+  const lr = () => Number((10 ** Number($("lr").value)).toPrecision(2));
+  const blown = () => run.losses.at(-1) === null;
+
+  function lock() {
+    version++;
+    playing = busy = false;
+    $("play-card").classList.add("locked");
+  }
+
+  async function unlock() {
+    const asked = ++version;
+    playing = busy = false;
+    run = before = null;
+    try {
+      await Level.callCode(`exec(${JSON.stringify(HELPERS)}, grad.__globals__)`);
+      if (asked !== version) return;
+      $("play-card").classList.remove("locked");
+      await restart($("word").value.trim() || "How") || await restart("How");
+    } catch (e) { if (asked === version) fail(e); }
+  }
+
+  function fail(e) {
+    playing = busy = false;
+    $("say").textContent = e.message;
+    $("say").classList.add("bad");
+  }
+
+  // Start again from zeros. Returns false if the word can't be learned.
+  async function restart(word) {
+    const asked = ++version;
+    playing = false;
+    busy = true;
+    try {
+      const r = await Level.callCode(`_play_new(${JSON.stringify(word)})`);
+      if (asked !== version) return true;
+      busy = false;
+      $("word-msg").textContent = r.problem ? `“${word}” ${r.problem}` : "";
+      if (r.problem) { if (run) show(); return false; }
+      if (run?.word !== word) before = null;
+      else if (run.losses.length > 1) before = run.losses;
+      run = { word, ...r };
+      $("word").value = word;
+      show();
+    } catch (e) { if (asked === version) fail(e); }
+    return true;
+  }
+
+  async function steps(n) {
+    const asked = version;
+    busy = true;
+    try {
+      const r = await Level.callCode(`_play_steps(${lr()}, ${n})`);
+      if (asked !== version) return false;
+      busy = false;
+      run.losses.push(...r.losses);
+      Object.assign(run, { p: r.p, unseen: r.unseen });
+      if (blown()) playing = false;
+      show();
+      return !blown();
+    } catch (e) { if (asked === version) fail(e); return false; }
+  }
+
+  // Play 1,000 steps: slowly at first, where most of the change happens.
+  async function play() {
+    const asked = version, mine = ++lastPlay, end = run.losses.length - 1 + 1000;
+    playing = true;
+    show();
+    while (playing && asked === version && mine === lastPlay) {
+      const done = run.losses.length - 1, left = end - done;
+      if (left <= 0) break;
+      const n = still ? left : Math.min(left, done < 20 ? 1 : done < 100 ? 5 : 25);
+      if (!await steps(n)) return;
+      await new Promise((resolve) => setTimeout(resolve, 90));
+    }
+    if (asked === version && mine === lastPlay) { playing = false; show(); }
+  }
+
+  function show() {
+    const step = run.losses.length - 1, now = run.losses.at(-1);
+    $("lr-label").textContent = `Learning rate: ${count(lr())}`;
+    $("play").textContent = playing ? "❚❚ Pause" : "▶ Play";
+    $("play").disabled = blown();
+    $("step").disabled = playing || blown();
+    $("when").textContent = `Step ${count(step)}, loss ${now === null ? "∞" : now.toFixed(4)}`;
+    $("say").classList.toggle("bad", blown());
+    const above = now - run.lowest;
+    $("say").textContent = blown()
+      ? `The loss blew up. The steps were so big that a token which really follows “${run.word}” was pushed down to probability 0. Seeing it is now an infinite surprise. Choose a smaller learning rate.`
+      : step === 0 ? `The model knows nothing: all ${count(run.kinds + run.others)} tokens are equally likely. Press Play.`
+      : run.losses[step] > run.losses[0] ? "The model is now more wrong than when it knew nothing. The steps are too big."
+      : above < 0.05 ? `Almost there. The loss can't go below ${run.lowest.toFixed(4)}: even the best guess is torn between about ${run.perplexity.toFixed(1)} tokens.`
+      : `The loss is ${above.toFixed(2)} above the lowest possible one.`;
+    $("bars-title").textContent = `The most common of the ${count(run.kinds)} different tokens after “${run.word}”`;
+    $("unseen").textContent = `The ${count(run.others)} tokens that never follow “${run.word}” still share ${(100 * run.unseen).toFixed(1)}% of the probability.`;
+    drawBars();
+    drawCurve();
+  }
+
+  function drawBars() {
+    const g = $("bars"), max = Math.min(1, 1.5 * run.shares[0]), X = (v) => 110 + 400 * Math.min(1, v / max);
+    g.replaceChildren();
+    run.words.forEach((w, i) => {
+      const y = 8 + i * 32, p = run.p[i];
+      mk(g, "text", { x: 100, y: y + 17, "text-anchor": "end", fill: "#1d1d1b", style: "font-family: var(--mono)" }, w.length > 11 ? w.slice(0, 10) + "…" : w);
+      mk(g, "rect", { x: 110, y, width: 400, height: 24, rx: 4, fill: "#f0efea" });
+      mk(g, "rect", { x: 110, y, width: X(p) - 110, height: 24, rx: 4, fill: "#8c9eff" });
+      mk(g, "rect", { x: X(run.shares[i]) - 1.5, y: y - 2, width: 3, height: 28, fill: "#1d1d1b" });
+      mk(g, "text", { x: 520, y: y + 17, fill: "#1d1d1b" }, p.toFixed(4));
+    });
+  }
+
+  function drawCurve() {
+    const g = $("curve"), all = [...run.losses, ...before ?? []].filter((v) => v !== null);
+    const top = Math.min(40, 1.08 * Math.max(...all)), width = Math.max(20, run.losses.length - 1, (before?.length ?? 1) - 1);
+    const X = (s) => 50 + 530 * s / width, Y = (v) => 290 - 275 * Math.min(1, (v ?? Infinity) / top);
+    g.replaceChildren();
+    const gap = top > 20 ? 10 : top > 8 ? 2 : 1;
+    for (let v = 0; v <= top; v += gap) {
+      mk(g, "line", { x1: 50, x2: 580, y1: Y(v), y2: Y(v), stroke: "#e2e0d8" });
+      mk(g, "text", { x: 42, y: Y(v) + 5, "text-anchor": "end", fill: "#6b6a64" }, v);
+    }
+    for (const q of [0, .5, 1]) mk(g, "text", { x: X(q * width), y: 310, "text-anchor": "middle", fill: "#6b6a64" }, count(Math.round(q * width)));
+    mk(g, "text", { x: 315, y: 327, "text-anchor": "middle", fill: "#6b6a64" }, "step");
+    const line = (losses, stroke) => mk(g, "polyline", { points: losses.map((v, s) => `${X(s)},${Y(v)}`).join(" "), fill: "none", stroke, "stroke-width": 2.5, "stroke-linejoin": "round" });
+    if (before) line(before, "#c9c6bb");
+    mk(g, "line", { x1: 50, x2: 580, y1: Y(run.lowest), y2: Y(run.lowest), stroke: "#1b8a4b", "stroke-width": 2, "stroke-dasharray": "6 5" });
+    mk(g, "text", { x: 578, y: Y(run.lowest) + (Y(run.lowest) > 265 ? -8 : 18), "text-anchor": "end", fill: "#1b8a4b" }, `lowest possible: ${run.lowest.toFixed(2)}`);
+    line(run.losses, "#3d5afe");
+    mk(g, "circle", { cx: X(run.losses.length - 1), cy: Y(run.losses.at(-1)), r: 5, fill: blown() ? "#b3261e" : "#3d5afe" });
+  }
+
+  $("play").onclick = () => {
+    if (playing) { playing = false; show(); }
+    else if (run && !busy) play();
+  };
+  $("step").onclick = () => { if (run && !busy && !playing) steps(1); };
+  $("again").onclick = () => { if (run) restart(run.word); };
+  // A new learning rate is a new training. Restart when the slider is let go.
+  $("lr").oninput = () => { playing = false; $("lr-label").textContent = `Learning rate: ${count(lr())}`; };
+  $("lr").onchange = () => { if (run) restart(run.word); };
+  $("word-form").onsubmit = (e) => {
+    e.preventDefault();
+    const word = $("word").value.trim();
+    if (word) restart(word);
+  };
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-06/python-v1",
+    timeLimitMs: 20000,
+    packages: ["numpy"],
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => unlock(),
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

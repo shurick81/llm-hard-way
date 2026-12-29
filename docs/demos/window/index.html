@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a language model guesses the next word · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<style>
+  .page { max-width: 860px; margin: 0 auto; padding: 20px 24px 40px; }
+  .page > p { margin: 0 0 16px; }
+  .step { padding: 18px 22px 20px; margin-bottom: 18px; }
+  .step h2 { font-size: 20px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  .step h2 span { color: var(--accent); margin-right: 6px; }
+  .step p { margin: 0 0 12px; }
+  .step a { color: var(--accent); }
+  .line { font: 16px/2 var(--mono); margin: 0 0 12px; }
+  .line span { padding: 3px 5px; margin-right: 3px; border-radius: 5px; background: var(--wait-bg); color: #8a8a85; white-space: pre; }
+  .line span.on { background: #e8ecff; color: var(--ink); }
+  .line span.ask { background: none; outline: 1.5px dashed #a5a39b; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .row button.on { border-color: var(--accent); background: #e8ecff; font-weight: 600; }
+  .row button.right { border-color: var(--ok); background: var(--ok-bg); }
+  .say { min-height: 3em; }
+  .remember { margin: 14px 0 0 !important; padding: 10px 14px; border-left: 4px solid var(--accent); background: #eef0ff; border-radius: 0 8px 8px 0; }
+  .bars { display: grid; grid-template-columns: 6em 1fr; gap: 5px 10px; align-items: center; margin-bottom: 12px; }
+  .bars > code { background: none; text-align: right; font-size: 14px; white-space: pre; }
+  .bars > div { display: flex; align-items: center; gap: 8px; }
+  .bars i { display: block; height: 18px; min-width: 2px; border-radius: 4px; background: var(--accent); transition: width .3s; }
+  .strip { display: flex; gap: 1px; margin-bottom: 4px; }
+  .strip i { flex: 1; height: 20px; border-radius: 2px; }
+  .ctl { display: grid; grid-template-columns: 13em 1fr 3.5em; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .ctl input { width: 100%; accent-color: var(--accent); }
+  .ctl output, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .ctl output { text-align: right; }
+  .big { font-size: 22px; font-weight: 700; }
+  .step pre { margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.7 var(--mono); overflow-x: auto; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  th, td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th { border: 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+  td.ok { color: var(--ok); font-weight: 600; }
+  td.bad { color: var(--bad); font-weight: 600; }
+  svg { display: block; width: 100%; font: 15px system-ui, sans-serif; margin-bottom: 12px; }
+  .note { font-size: 13px; color: var(--muted); }
+  .go a { display: inline-block; margin-right: 18px; font-weight: 600; }
+  @media (max-width: 600px) {
+    .scroll svg { min-width: 600px; }
+    header { flex-wrap: wrap; }
+    .page { padding: 16px 12px 32px; }
+    .step { padding: 16px; }
+    .ctl { grid-template-columns: 1fr 3.5em; }
+    .ctl label { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <a href="../../">← LLM the Hard Way</a>
+  <h1>How a language model guesses the next word</h1>
+  <a href="../../gamified/09-window-of-vectors/">Level 09</a>
+  <a href="../../conventional/09-window-of-vectors/">Exercise 09</a>
+</header>
+<div class="page">
+  <p>Seven short steps, no code. Each has one thing to try. At the end you will know every part of the model that you build in Exercise 09, and which of them ChatGPT and Claude have too.</p>
+
+  <section class="card step" id="step1">
+    <h2><span>1</span>You are the model</h2>
+    <p>Here is the start of a line in the style of <em>Friends</em>. Which word comes next?</p>
+    <p class="line" id="line1"></p>
+    <div class="row" id="choices"></div>
+    <p class="say" id="say1" role="status">Pick one.</p>
+    <div id="after1" hidden>
+    <div class="bars" id="bars1"></div>
+    <p class="note"><code>wee</code> is not a mistake: tokens can be pieces of words, and this one starts <code>weeks</code>. In the same way, <code>month</code> can go on to <code>months</code>.</p>
+    </div>
+    <p class="remember"><strong>Remember:</strong> a language model does one job. It reads some text and gives every possible next piece a probability. To write, it picks a piece, adds it to the text, and does the same job again.</p>
+  </section>
+
+  <section class="card step" id="step2">
+    <h2><span>2</span>Why not just look it up?</h2>
+    <p>The simplest model is a big table: find the same words in the training text, and count what came next. More words give better clues. But does the table contain them? The pieces of text are called <strong>tokens</strong>. Move the slider.</p>
+    <div class="ctl"><label for="n">Tokens we look at</label><input type="range" id="n" min="1" max="8" value="1"><output id="n-out"></output></div>
+    <p class="line" id="line2"></p>
+    <svg id="dots" viewBox="0 0 800 130" role="img" aria-label="100 dots. The filled ones were seen in training."></svg>
+    <p class="say" id="say2" role="status"></p>
+    <p class="remember"><strong>Remember:</strong> long pieces of text are almost always new. A model that only looks things up is lost there. It needs a way to use what it learned from <em>similar</em> text.</p>
+  </section>
+
+  <section class="card step" id="step3">
+    <h2><span>3</span>Similar words get similar numbers</h2>
+    <p>So the model doesn't treat a word as a mere name. It turns each one into a list of numbers, its <strong>vector</strong>. Training gives similar vectors to words that are used alike. Change the last word:</p>
+    <div class="row" id="swap"></div>
+    <p class="line" id="line3"></p>
+    <p class="note" id="strip-note"></p>
+    <div class="strip" id="strip-two" aria-hidden="true"></div>
+    <div class="strip" id="strip" aria-hidden="true"></div>
+    <p class="note">24 of the 128 numbers. Blue is above zero, orange below. Single numbers have no clear meaning. What counts is how alike the whole lists are.</p>
+    <p><strong>What our model expects next:</strong></p>
+    <div class="bars" id="bars3"></div>
+    <p class="say" id="say3" role="status"></p>
+    <p class="remember"><strong>Remember:</strong> none of these five lines occurs in the training text. The model can still guess, because the numbers for <code>four</code> resemble the numbers for <code>two</code>. This is called <strong>generalizing</strong>.</p>
+  </section>
+
+  <section class="card step" id="step4">
+    <h2><span>4</span>Mix the numbers</h2>
+    <p>The model puts the vectors of the last 8 tokens side by side. Then it makes new numbers from them. Here is how it makes <strong>one</strong>, for only 2 tokens with 2 numbers each. The <strong>weights</strong> say how much each number counts, and in which direction. Move them.</p>
+    <div class="ctl" id="weights"></div>
+    <pre id="calc"></pre>
+    <div class="scroll"><svg id="tanh" viewBox="0 0 800 210" role="img" aria-label="The tanh curve, with a dot at the current number"></svg></div>
+    <p>The last operation, <code>tanh</code>, is the <strong>bend</strong>. It keeps every number between −1 and 1. Step 5 shows why it matters.</p>
+    <p class="remember"><strong>Remember:</strong> multiply, add up, bend. Our model does this 512 times, each time with other weights. The 512 results are called a <strong>hidden layer</strong>: "hidden" only means that they are neither the input nor the answer.</p>
+  </section>
+
+  <section class="card step" id="step5">
+    <h2><span>5</span>Why bend? A puzzle</h2>
+    <p>Give each phrase a score: <strong>above 0 for good, below 0 for bad</strong>. Your model adds up one number for the first word, one for the second, and a fixed one. Can you get all four right?</p>
+    <div class="ctl" id="puzzle"></div>
+    <table><thead><tr><th>Phrase</th><th>Should be</th><th>Score</th><th></th></tr></thead><tbody id="phrases"></tbody></table>
+    <p class="say" id="say5" role="status"></p>
+    <div class="row"><button id="bend" class="primary">Use the bend</button></div>
+    <p class="note" id="bend-how" hidden>Now two hidden numbers are mixed and bent first, then added up. Count <code>really</code> and <code>good</code> as +1, <code>not</code> and <code>bad</code> as −1:<br><code>h1 = tanh(2 × first + 2 × second − 2)</code>, <code>h2 = tanh(2 × first + 2 × second + 2)</code>, <code>score = h1 − h2 + 1</code></p>
+    <p class="remember"><strong>Remember:</strong> without a bend, every word pushes the score in its own fixed way. With it, the effect of one word can <strong>depend on the other words</strong>. That is what language needs.</p>
+  </section>
+
+  <section class="card step" id="step6">
+    <h2><span>6</span>Where do the weights come from?</h2>
+    <p>Nobody types them in. They start random, and the model learns from its mistakes. Here is a tiny model with only 2 weights. It reads <code>for two</code>, and the text goes on with <code>years</code>. Press the button and follow the mistake <strong>backwards</strong>.</p>
+    <div class="scroll"><svg id="chain" viewBox="0 0 800 178" role="img" aria-label="Input, weight 1, bend, weight 2, probability"></svg></div>
+    <p class="say" id="say6" role="status"></p>
+    <div class="row"><button id="walk" class="primary">Next →</button><button id="ten">10 whole rounds</button><button id="again">Start again</button><span class="note" id="rounds"></span></div>
+    <p class="note">The input is the number 1. A full model has an input of 1,024 numbers. Here the answer is always <code>years</code>, so the probability climbs towards 100%. In real text the same words go on in different ways. Each way pulls at the weights, and the model settles in between.</p>
+    <p class="remember"><strong>Remember:</strong> guess, compare with the real text, ask each weight for its share of the mistake, and move each one a little. Asking from the end back to the start is called <strong>backpropagation</strong>. Repeating it is <strong>training</strong>.</p>
+  </section>
+
+  <section class="card step" id="step7">
+    <h2><span>7</span>That is a language model</h2>
+    <p>You have now seen every part. The big models differ in size, and in one important idea that comes next in this course.</p>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th>Exercise 09</th><th>A large language model</th></tr></thead>
+      <tbody>
+        <tr><th>Job</th><td>Predict the next token</td><td>The same</td></tr>
+        <tr><th>Words as vectors</th><td>Yes, 128 numbers</td><td>Yes, thousands of numbers</td></tr>
+        <tr><th>Mix and bend</th><td>1 hidden layer</td><td>Dozens of layers, one after the other</td></tr>
+        <tr><th>Learning</th><td>Guess, compare, walk back, move</td><td>The same</td></tr>
+        <tr><th>Weights</th><td>846,464</td><td>Billions</td></tr>
+        <tr><th>Text it can look at</th><td>The last 8 tokens</td><td>Many thousands of tokens</td></tr>
+        <tr><th>Where it looks</th><td>Always the same 8 places</td><td>It decides for each token: <strong>attention</strong></td></tr>
+        <tr><th>To become a chat assistant</th><td>–</td><td>Extra training on good answers</td></tr>
+      </tbody>
+    </table></div>
+    <p>One thing to keep in mind: the model learns what <em>usually comes next</em>, not what is true. That is one reason why language models can sound sure and still be wrong.</p>
+    <p class="go"><a href="../../gamified/09-window-of-vectors/">Build it in the browser (Level 09) →</a> <a href="../../conventional/09-window-of-vectors/">Build it on your own computer (Exercise 09) →</a></p>
+  </section>
+  <p class="note">The percentages in step 2 and the numbers in step 3 were measured on our trained model and the <em>Friends</em> transcripts. The numbers in steps 4 to 6 are small made-up examples.</p>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (parent, tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
+const mk = (parent, tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; parent.append(e); return e; };
+const signed = (v, n = 2) => (v < 0 && +v.toFixed(n) !== 0 ? "−" : "") + Math.abs(v).toFixed(n);
+
+// Measured with our model of Exercise 09. next: the five likeliest tokens.
+// like: cosine similarity with "two". v: the first 24 numbers of the vector.
+const WORDS = {
+  two: { like: 1, v: [.02, .08, .09, -.11, -.04, -.04, 0, 0, -.08, -.01, .07, .08, -.02, -.07, 0, .06, -.02, -.03, .04, -.03, .05, .12, -.03, -.02], next: [["years", .181], ["wee", .115], ["month", .095], ["hours", .073], [".", .054]] },
+  three: { like: .74, v: [.03, -.01, .02, -.1, -.04, -.1, 0, .05, -.04, .1, -.01, .1, -.05, -.01, -.06, .08, .14, -.16, .07, .01, -.08, .04, -.03, -.03], next: [["years", .256], ["times", .095], [".", .08], ["of", .052], ["hours", .048]] },
+  four: { like: .62, v: [.08, .06, .05, -.08, -.07, -.02, 0, .06, 0, -.01, -.01, .12, -.02, -.01, -.02, -.04, .09, -.1, -.03, -.02, -.1, .17, .02, -.01], next: [["years", .341], ["minutes", .101], ["hours", .082], ["month", .061], [".", .05]] },
+  five: { like: .57, v: [.08, -.07, -.09, -.12, -.04, -.12, -.08, -.01, -.11, -.05, -.04, .08, -.1, -.01, -.01, .09, .11, -.06, .04, -.03, -.11, .08, .03, -.04], next: [["years", .41], ["minutes", .226], ["times", .05], [".", .048], ["month", .045]] },
+  coffee: { like: .08, v: [.11, .09, -.06, 0, -.15, .03, -.02, 0, -.05, -.09, -.09, .14, -.15, -.07, .08, -.08, .1, -.21, .01, -.07, -.09, -.07, .09, .12], next: [[".", .414], ["?", .099], [",", .072], ["and", .067], ["!", .045]] },
+};
+const SEEN = [100, 94.4, 70.6, 45.1, 27.6, 15.1, 8.1, 4.5];   // % of test runs of 1..8 tokens that occur in training
+
+function line(box, last, from = 0) {
+  box.replaceChildren();
+  ["Joey", ":", "I", "was", "with", "her", "for", last].forEach((t, i) => el(box, "span", t, i >= from ? "on" : ""));
+  el(box, "span", " ? ", "ask");
+}
+function bars(box, next) {
+  box.replaceChildren();
+  for (const [t, p] of next) { el(box, "code", t); const d = el(box, "div"); el(d, "i").style.width = 75 * p / .45 + "%"; el(d, "span", Math.round(100 * p) + "%"); }
+}
+// One labelled slider. Returns a function that reads it.
+function slider(box, name, value, onInput) {
+  const id = "s" + document.querySelectorAll(".ctl input").length;
+  el(box, "label", name).htmlFor = id;
+  const s = el(box, "input"), o = el(box, "output");
+  Object.assign(s, { id, type: "range", min: -2, max: 2, step: .1 }); s.value = value;
+  const show = () => { o.textContent = signed(+s.value, 1); };
+  s.oninput = () => { show(); onInput(); }; show();
+  return () => +s.value;
+}
+
+// 1. Guess
+line($("line1"), "two");
+const REPLY = {
+  years: "Our model agrees. These are its five likeliest next tokens. It isn't certain, and it shouldn't be: “weeks” or “hours” would be fine too.",
+  coffee: "Our model gives “coffee” only 0.05%. After “for two” it expects a stretch of time:",
+  Monica: "Our model gives “Monica” only 0.002%. After “for two” it expects a stretch of time:",
+  the: "“The” is a very common word, but not here: our model gives it 0.07%. After “for two” it expects a stretch of time:",
+};
+for (const w of ["coffee", "years", "the", "Monica"]) {
+  const b = el($("choices"), "button", w);
+  b.onclick = () => {
+    for (const x of $("choices").children) x.className = x === b ? (w === "years" ? "right" : "on") : "";
+    $("say1").textContent = REPLY[w]; $("after1").hidden = false; bars($("bars1"), WORDS.two.next);
+  };
+}
+
+// 2. Look it up
+function lookup() {
+  const n = +$("n").value, seen = SEEN[n - 1];
+  $("n-out").textContent = n; line($("line2"), "two", 8 - n); $("dots").replaceChildren();
+  for (let i = 0; i < 100; i++) mk($("dots"), "circle", { cx: 16 + 32 * (i % 25), cy: 16 + 32 * Math.floor(i / 25), r: 11, fill: i < Math.round(seen) ? "#3d5afe" : "#e2e0d8" });
+  $("say2").textContent = `Of 100 runs of ${n} token${n > 1 ? "s" : ""} in new text, about ${Math.round(seen)} also occur in the training text. `
+    + (n === 1 ? "But a single word is a poor clue: a lot can follow it." : n < 4 ? "Looking things up still works quite often." : n < 8 ? "The clue gets better, but the table is empty more and more often." : "For about 95 of 100, the table has nothing to say.");
+}
+$("n").oninput = lookup; lookup();
+
+// 3. Swap a word
+function strip(box, v) { box.replaceChildren(); for (const x of v) el(box, "i").style.background = `rgba(${x < 0 ? "217,119,6" : "61,90,254"},${(.06 + .94 * Math.min(1, Math.abs(x) / .16)).toFixed(2)})`; }
+function swap(w) {
+  for (const b of $("swap").children) b.className = b.textContent === w ? "on" : "";
+  line($("line3"), w); strip($("strip-two"), WORDS.two.v); strip($("strip"), WORDS[w].v); bars($("bars3"), WORDS[w].next);
+  $("strip-note").textContent = w === "two" ? "The vector of “two”, shown twice. Pick another word to compare:" : `The vector of “two” above, “${w}” below. Similarity: ${WORDS[w].like.toFixed(2)} (1 is the same direction, about 0 is unrelated)`;
+  $("say3").textContent = w === "coffee" ? "“Coffee” has a quite different vector, and gets different guesses: now the sentence probably ends." : "A number, so the model expects a stretch of time.";
+}
+for (const w in WORDS) el($("swap"), "button", w).onclick = () => swap(w);
+swap("two");
+
+// 4. One hidden number
+const INPUT = [1, 2, -1, 0];
+const weights = [.5, -.5, 1, .3].map((w, i) => slider($("weights"), `Token ${i < 2 ? 1 : 2}: ${signed(INPUT[i], 0)}  × weight`, w, mix));
+const extra = slider($("weights"), "One more number to add", .2, mix);
+function mix() {
+  const parts = weights.map((w, i) => w() * INPUT[i]), sum = parts.reduce((a, b) => a + b) + extra(), h = Math.tanh(sum);
+  $("calc").textContent = `multiply   ${weights.map((w, i) => `${signed(INPUT[i], 0)}×(${signed(w(), 1)})`).join("   ")}\nadd up     ${parts.map((p) => signed(p, 1)).join("  +  ")}  +  ${signed(extra(), 1)}  =  ${signed(sum, 1)}\nbend       tanh(${signed(sum, 1)})  =  ${signed(h)}`;
+  const g = $("tanh"), X = (v) => 400 + 45 * v, Y = (v) => 100 - 75 * v; g.replaceChildren();
+  for (const v of [-1, 0, 1]) { mk(g, "line", { x1: 40, x2: 760, y1: Y(v), y2: Y(v), stroke: "#e2e0d8" }); mk(g, "text", { x: 30, y: Y(v) + 5, "text-anchor": "end", fill: "#6b6a64" }, signed(v, 0)); }
+  let d = ""; for (let v = -8; v <= 8; v += .1) d += `${d ? "L" : "M"}${X(v)} ${Y(Math.tanh(v))}`;
+  mk(g, "path", { d, fill: "none", stroke: "#a5a39b", "stroke-width": 3 });
+  mk(g, "line", { x1: X(sum), x2: X(sum), y1: 190, y2: Y(h), stroke: "#3d5afe", "stroke-dasharray": "4 4" });
+  const right = sum > 5 ? false : sum < -5 || sum > 0;   // keep the label off the curve and inside the picture
+  mk(g, "circle", { cx: X(sum), cy: Y(h), r: 8, fill: "#3d5afe" });
+  mk(g, "text", { x: X(sum), y: 206, "text-anchor": "middle", fill: "#3d5afe" }, `in: ${signed(sum, 1)}`);
+  mk(g, "text", { x: X(sum) + (right ? 12 : -12), y: Y(h) + (h > 0 ? 26 : -14), "text-anchor": right ? "start" : "end", fill: "#3d5afe", "font-weight": 700 }, `out: ${signed(h)}`);
+}
+mix();
+
+// 5. The puzzle. really/good are +1, not/bad are -1, and good means first * second > 0.
+const PHRASES = [["really good", 1, 1], ["really bad", 1, -1], ["not good", -1, 1], ["not bad", -1, -1]];
+let bent = false;
+const puzzle = ["first word: really +, not −", "second word: good +, bad −", "fixed number"].map((n, i) => slider($("puzzle"), n, [0, 1, 0][i], judge));
+function judge() {
+  let right = 0; $("phrases").replaceChildren();
+  for (const [text, a, b] of PHRASES) {
+    const s = bent ? Math.tanh(2 * a + 2 * b - 2) - Math.tanh(2 * a + 2 * b + 2) + 1 : a * puzzle[0]() + b * puzzle[1]() + puzzle[2]();
+    const good = a * b > 0, ok = Math.abs(s) > 1e-9 && s > 0 === good; right += ok;
+    const r = el($("phrases"), "tr"); el(r, "td", text); el(r, "td", good ? "good" : "bad"); el(r, "td", signed(s), "num"); el(r, "td", ok ? "✓" : "✗", ok ? "ok" : "bad");
+  }
+  $("say5").textContent = bent ? "All 4 are right. “Not” now turns the meaning of the second word around, instead of always pushing the same way."
+    : `${right} of 4 right. ` + (right === 3 ? "That is the best possible, whatever you do: “not” must push down for “good”, but up for “bad”. Now use the bend." : "Move the three sliders. Stuck? Try the bend.");
+  $("bend").textContent = bent ? "Back to simple adding" : "Use the bend"; $("bend-how").hidden = !bent;
+  for (const s of $("puzzle").querySelectorAll("input")) s.disabled = bent;
+}
+$("bend").onclick = () => { bent = !bent; judge(); };
+judge();
+
+// 6. Learning: 1 -> x w1 -> tanh -> x w2 -> sigmoid. The real answer is always "years".
+const RATE = .5;
+let w1, w2, stage, round;
+const run = () => { const h = Math.tanh(w1), p = 1 / (1 + Math.exp(-h * w2)), err = p - 1, dh = err * w2; return { h, p, err, g2: err * h, dh, g1: dh * (1 - h * h) }; };
+const move = (r) => { w1 -= RATE * r.g1; w2 -= RATE * r.g2; round++; };
+function reset() { w1 = .3; w2 = .5; stage = 0; round = 0; chain(); }
+function chain() {
+  const r = run(), g = $("chain"), blue = "#3d5afe", red = "#b3261e"; g.replaceChildren();
+  const box = (x, top, value, on) => { mk(g, "rect", { x, y: 34, width: 120, height: 60, rx: 9, fill: on ? "#eef0ff" : "#f0efea", stroke: on ? blue : "none", "stroke-width": 2 }); mk(g, "text", { x: x + 60, y: 22, "text-anchor": "middle", fill: "#6b6a64" }, top); mk(g, "text", { x: x + 60, y: 71, "text-anchor": "middle", fill: "#1d1d1b", "font-size": 20, "font-weight": 700 }, value); };
+  box(10, "input", "1", stage === 0); box(175, "weight 1", signed(w1, 3), stage === 0 || stage === 3); box(340, "bend", signed(r.h, 3), stage === 0); box(505, "weight 2", signed(w2, 3), stage === 0 || stage === 2); box(670, "P(years)", (100 * r.p).toFixed(1) + "%", stage < 2);
+  for (const x of [152, 317, 482, 647]) mk(g, "text", { x, y: 70, "text-anchor": "middle", fill: "#6b6a64" }, "→");
+  const back = (from, text) => { mk(g, "line", { x1: 730, x2: from, y1: 118, y2: 118, stroke: red, "stroke-width": 3 }); mk(g, "path", { d: `M ${from} 98 l -8 13 h 16 Z`, fill: red }); mk(g, "line", { x1: from, x2: from, y1: 111, y2: 118, stroke: red, "stroke-width": 3 }); mk(g, "text", { x: Math.min(from, 690), y: 146, "text-anchor": "middle", fill: red }, text); };
+  if (stage === 1) back(730, `mistake: ${signed(r.err)}`);
+  if (stage === 2) back(565, `its share: ${signed(r.g2, 3)}`);
+  if (stage === 3) back(235, `its share: ${signed(r.g1, 3)}`);
+  $("say6").textContent = [
+    `Guess. The numbers go from left to right, and the model gives “years” ${(100 * r.p).toFixed(1)}%.`,
+    `Compare. The real text says “years”, so the right answer was 100%. Predicted minus real: ${r.p.toFixed(2)} − 1 = ${signed(r.err)}. The guess was too low.`,
+    `Walk back to weight 2. It was multiplied by ${signed(r.h, 3)}, so its share is ${signed(r.err)} × ${signed(r.h, 3)} = ${signed(r.g2, 3)}. Minus means: a bigger weight would make the mistake smaller.`,
+    `Walk on to weight 1. The mistake passes back through weight 2 (× ${signed(w2, 3)}), then through the bend (× its slope, ${signed(1 - r.h * r.h, 3)}). What arrives is ${signed(r.g1, 3)}.`,
+  ][stage];
+  $("walk").textContent = stage === 3 ? "Move both weights a little" : "Next →";
+  $("rounds").textContent = `Rounds done: ${round}`;
+}
+$("walk").onclick = () => { if (stage === 3) { move(run()); stage = 0; } else stage++; chain(); };
+$("ten").onclick = () => { for (let i = 0; i < 10; i++) move(run()); stage = 0; chain(); };
+$("again").onclick = reset;
+reset();
+</script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a model chooses where to look · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<style>
+  .page { max-width: 860px; margin: 0 auto; padding: 20px 24px 40px; }
+  .page > p { margin: 0 0 16px; }
+  .step { padding: 18px 22px 20px; margin-bottom: 18px; }
+  .step h2 { font-size: 20px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  .step h2 span { color: var(--accent); margin-right: 6px; }
+  .step p { margin: 0 0 12px; }
+  .step a { color: var(--accent); }
+  .line { font: 16px/2 var(--mono); margin: 0 0 12px; }
+  .line span { padding: 3px 5px; margin-right: 3px; border-radius: 5px; background: var(--wait-bg); color: #8a8a85; white-space: pre; }
+  .line span.on { background: #e8ecff; color: var(--ink); }
+  .line span.ask { background: none; outline: 1.5px dashed #a5a39b; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .row button.on { border-color: var(--accent); background: #e8ecff; font-weight: 600; }
+  .row button.right { border-color: var(--ok); background: var(--ok-bg); }
+  .say { min-height: 3em; }
+  .remember { margin: 14px 0 0 !important; padding: 10px 14px; border-left: 4px solid var(--accent); background: #eef0ff; border-radius: 0 8px 8px 0; }
+  .bars { display: grid; grid-template-columns: 6em 1fr; gap: 5px 10px; align-items: center; margin-bottom: 12px; }
+  .bars > code { background: none; text-align: right; font-size: 14px; white-space: pre; }
+  .bars > div { display: flex; align-items: center; gap: 8px; }
+  .bars i { display: block; height: 18px; min-width: 2px; border-radius: 4px; background: var(--accent); transition: width .3s; }
+  .strip { display: flex; gap: 1px; margin-bottom: 4px; }
+  .strip i { flex: 1; height: 20px; border-radius: 2px; }
+  .ctl { display: grid; grid-template-columns: 13em 1fr 3.5em; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .ctl input { width: 100%; accent-color: var(--accent); }
+  .ctl output, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .ctl output { text-align: right; }
+  .big { font-size: 22px; font-weight: 700; }
+  .step pre { margin: 0 0 12px; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.7 var(--mono); overflow-x: auto; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  th, td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th { border: 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+  td.ok { color: var(--ok); font-weight: 600; }
+  td.bad { color: var(--bad); font-weight: 600; }
+  svg { display: block; width: 100%; font: 15px system-ui, sans-serif; margin-bottom: 12px; }
+  .note { font-size: 13px; color: var(--muted); }
+  .go a { display: inline-block; margin-right: 18px; font-weight: 600; }
+  @media (max-width: 600px) {
+    .scroll svg { min-width: 600px; }
+    header { flex-wrap: wrap; }
+    .page { padding: 16px 12px 32px; }
+    .step { padding: 16px; }
+    .ctl { grid-template-columns: 1fr 3.5em; }
+    .ctl label { grid-column: 1 / -1; }
+  }
+  .toks { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
+  .toks span { min-width: 3.4em; padding: 6px 8px 4px; border-radius: 7px; text-align: center; font: 15px var(--mono); border: 2px solid transparent; }
+  .toks small { display: block; font: 12px system-ui, sans-serif; }
+  .toks .me { border-color: var(--ink); }
+  .grid td, .grid th { padding: 6px 4px; text-align: center; font: 13px var(--mono); border: 2px solid var(--panel); }
+  .grid td.lock { background: var(--wait-bg); color: #a5a39b; }
+  .grid td.answer { outline: 2px solid var(--bad); outline-offset: -2px; color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <a href="../../">← LLM the Hard Way</a>
+  <h1>How a model chooses where to look</h1>
+  <a href="../../gamified/10-attention/">Level 10</a>
+  <a href="../../conventional/10-attention/">Exercise 10</a>
+</header>
+<div class="page">
+  <p>This is <strong>attention</strong>, the idea that modern language models are built on. Six short steps, no code. Two things to know first: a model reads text as <strong>tokens</strong> (words or pieces of words), and each token is a list of numbers, its <strong>vector</strong>.</p>
+
+  <section class="card step" id="step1">
+    <h2><span>1</span>One word is not enough</h2>
+    <p>Each of these lines ends with the same word, <code>you</code>. What comes next? Think of an answer, then click a line to see our model's.</p>
+    <div class="row" id="cases1"></div>
+    <div class="bars" id="next1"></div>
+    <p class="say" id="say1" role="status"></p>
+    <p class="remember"><strong>Remember:</strong> <code>you</code> always starts with the same vector. To guess well, it has to <strong>collect information from the words before it</strong>. And which word matters is different in every line.</p>
+  </section>
+
+  <section class="card step" id="step2">
+    <h2><span>2</span>See where it looks</h2>
+    <p>So the model lets <code>you</code> choose. It gives every token up to and including itself a share of its attention. The shares add up to 100%. The darker the blue, the more <code>you</code> looks there.</p>
+    <div class="row" id="cases2"></div>
+    <div class="toks" id="toks2"></div>
+    <div class="row" id="heads2"></div>
+    <p class="say" id="say2" role="status"></p>
+    <p class="remember"><strong>Remember:</strong> the model looks several times side by side, and each time in its own way. These are called <strong>heads</strong>. Nobody told them what to look for: training found it. Not every head has a neat explanation.</p>
+  </section>
+
+  <section class="card step" id="step3">
+    <h2><span>3</span>How does it choose?</h2>
+    <p>Every token makes three short lists of numbers from its own vector:</p>
+    <ul>
+      <li>a <strong>query</strong>: what am I looking for?</li>
+      <li>a <strong>key</strong>: what do I have to offer?</li>
+      <li>a <strong>value</strong>: what do I hand over if you look at me?</li>
+    </ul>
+    <p>Here is a small made-up example with 2 numbers per key. You are <code>you</code>. Set your query:</p>
+    <div class="ctl" id="query"></div>
+    <div class="scroll"><table><thead><tr><th>Token</th><th>Its key</th><th>Score: query × key, added up</th><th>Share</th><th>Its value</th></tr></thead><tbody id="qk"></tbody></table></div>
+    <p class="say" id="say3" role="status"></p>
+    <p class="note">The labels “greeting” and “question word” are ours, to make this readable. In a real model nobody knows in advance what a number stands for. Real heads here have 32 numbers per query and key, and also divide the scores by √32, so that one token doesn't take everything too easily.</p>
+    <p class="remember"><strong>Remember:</strong> a query and a key that fit give a high score. <strong>Softmax</strong> turns the scores into shares. What the token takes home is a mix of the <strong>values</strong>, using those shares.</p>
+  </section>
+
+  <section class="card step" id="step4">
+    <h2><span>4</span>No looking ahead</h2>
+    <p>All tokens look at the same time, and each one guesses the token after it. That is good for training: one line gives many exercises. But there is a trap. Each row shows where one token looks (head 0 of our model).</p>
+    <div class="scroll"><table class="grid" id="grid"></table></div>
+    <div class="row"><button id="answers" class="primary"></button></div>
+    <p class="say" id="say4" role="status"></p>
+    <p class="remember"><strong>Remember:</strong> later tokens are locked: their share is always 0. Otherwise the model would learn to copy the answer. Later, when it writes, there is nothing to copy from.</p>
+  </section>
+
+  <section class="card step" id="step5">
+    <h2><span>5</span>Which word came first?</h2>
+    <p>Scores compare a query with a key. Neither says <strong>where</strong> a token stands. So attention alone sees a bag of words. Try both orders, with and without positions:</p>
+    <div class="row" id="orders"></div>
+    <div class="row"><button id="positions"></button></div>
+    <div class="bars" id="next5"></div>
+    <p class="say" id="say5" role="status"></p>
+    <p class="remember"><strong>Remember:</strong> the model has a second vector for each place: first, second, third … It is <strong>added</strong> to the token's vector at the start. Then the same word looks different in a different place.</p>
+  </section>
+
+  <section class="card step" id="step6">
+    <h2><span>6</span>From here to a large language model</h2>
+    <p>Because tokens choose, more context keeps helping. Counting got worse after 2 tokens. This model gets better all the way to 64, the most it can take:</p>
+    <svg id="context" viewBox="0 0 800 270" role="img" aria-label="Bits per character falls from 2.05 with 1 token of context to 1.634 with 64 tokens"></svg>
+    <p class="note">Bits per character on new text: how surprised the model is. Lower is better.</p>
+    <p>After looking, every token works on what it has collected, with a hidden layer as in Exercise 09. Look, then think: that is one <strong>block</strong> of a <strong>transformer</strong>, the T in GPT.</p>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th>Exercise 10</th><th>Exercise 11</th><th>GPT-3 (2020)</th></tr></thead>
+      <tbody>
+        <tr><th>Blocks, one after the other</th><td>1</td><td>4</td><td>96</td></tr>
+        <tr><th>Heads in each block</th><td>4</td><td>4</td><td>96</td></tr>
+        <tr><th>Tokens it can see</th><td>64</td><td>64</td><td>2,048</td></tr>
+        <tr><th>Weights</th><td>461,952</td><td>1 million</td><td>175 billion</td></tr>
+      </tbody>
+    </table></div>
+    <p>With more blocks, a token can look at tokens that have already looked at others. The large models of today have many refinements, but this idea is still at the centre.</p>
+    <p class="go"><a href="../../gamified/10-attention/">Build it in the browser (Level 10) →</a> <a href="../../conventional/10-attention/">Build it on your own computer (Exercise 10) →</a></p>
+  </section>
+  <p class="note">The numbers in step 3 are made up. All the others in steps 1 to 6 were measured on our trained model.</p>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (parent, tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
+const mk = (parent, tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; parent.append(e); return e; };
+const pct = (p) => p > 0 && p < .005 ? "<1%" : Math.round(100 * p) + "%";
+
+// Measured with our model. look: one row per head, where the last token looks.
+const CASES = [
+  { t: "Joey : Hey , how you", look: [[0, 0, .07, 0, .89, .03], [0, .08, .08, .07, .69, .07], [.05, .14, .46, .11, .16, .07], [0, 0, .02, .14, .69, .15]], next: [["do", .28], ["are", .039], ["feel", .037], ["got", .034]], say: "“Do”, probably the start of Joey's “how you doin?”. Tokens can be pieces of words." },
+  { t: "Joey : What are you", look: [[.01, 0, .87, .08, .04], [.01, .22, .54, .1, .13], [.08, .24, .11, .47, .1], [0, 0, .11, .8, .09]], next: [["doing", .494], ["talking", .159], ["guys", .061], ["gonna", .039]], say: "A question that started with “What are” usually goes on with a verb." },
+  { t: "Joey : I love you", look: [[.06, .01, .09, .63, .21], [.02, .38, .17, .21, .22], [.06, .2, .14, .52, .08], [0, 0, .01, .94, .05]], next: [[".", .319], ["too", .259], ["!", .142], ["so", .058]], say: "The sentence can end here, or go on with “too”." },
+  { t: "Joey : Thank you", look: [[.08, .01, .75, .16], [.02, .4, .41, .17], [.07, .25, .59, .09], [0, .01, .94, .05]], next: [[".", .576], ["!", .139], [",", .087], ["so", .066]], say: "“Thank you” is usually complete." },
+];
+const GRID = [[1, 0, 0, 0, 0, 0], [.18, .82, 0, 0, 0, 0], [.13, .43, .44, 0, 0, 0], [.1, .17, .59, .13, 0, 0], [.15, .06, .26, .08, .45, 0], [0, 0, .07, 0, .89, .03]];
+const SHUFFLED = [["guys", .516], ["doing", .142], ["talking", .066]];   // without positions, both orders
+const ORDERS = [{ t: "What are you", next: [["doing", .494], ["talking", .159], ["guys", .061]] }, { t: "are What you", next: [["guys", .605], ["doing", .074], ["talking", .025]] }];
+const CONTEXT = [[1, 2.05], [2, 1.823], [4, 1.721], [8, 1.679], [16, 1.659], [32, 1.644], [64, 1.634]];
+
+function bars(box, next) {
+  box.replaceChildren();
+  for (const [t, p] of next) { el(box, "code", t); const d = el(box, "div"); el(d, "i").style.width = 75 * p / .65 + "%"; el(d, "span", pct(p)); }
+}
+// A row of buttons, one of them on.
+function choose(box, names, first, onPick) {
+  const buttons = names.map((n) => el(box, "button", n));
+  const pick = (i) => { buttons.forEach((b, j) => { b.className = i === j ? "on" : ""; }); onPick(i); };
+  buttons.forEach((b, i) => { b.onclick = () => pick(i); });
+  if (first != null) pick(first);
+}
+const shade = (e, p) => { e.style.background = `rgba(61,90,254,${(.07 + .85 * p).toFixed(2)})`; e.style.color = p > .5 ? "#fff" : ""; };
+const LINES = CASES.map((c) => c.t.slice(7).replace(" ,", ","));
+
+// 1
+choose($("cases1"), LINES.map((l) => l + " …"), null, (i) => { bars($("next1"), CASES[i].next); $("say1").textContent = CASES[i].say; });
+
+// 2
+let line = 0, head = 0;
+function looks() {
+  const c = CASES[line], w = c.look[head], tokens = c.t.split(" "), best = w.indexOf(Math.max(...w)); $("toks2").replaceChildren();
+  tokens.forEach((t, i) => { const s = el($("toks2"), "span", t, i === tokens.length - 1 ? "me" : ""); el(s, "small", pct(w[i])); shade(s, w[i]); });
+  $("say2").textContent = `Head ${head}: “you” looks most at “${tokens[best]}” (${pct(w[best])}). ` + (head ? "Compare it with the other heads." : "Now try another line, or another head.");
+}
+choose($("heads2"), [0, 1, 2, 3].map((h) => "Head " + h), 0, (h) => { head = h; looks(); });
+choose($("cases2"), LINES, 0, (i) => { line = i; looks(); });
+
+// 3
+const TOKENS = [["Hey", [2, 0], 10], ["how", [0, 2], 50], ["you", [.5, .5], 20]];
+const query = ["greeting", "question word"].map((name, i) => {
+  el($("query"), "label", "Looking for: " + name).htmlFor = "q" + i;
+  const s = el($("query"), "input"), o = el($("query"), "output");
+  Object.assign(s, { id: "q" + i, type: "range", min: -2, max: 2, step: .5 }); s.value = i ? 1.5 : 0;
+  s.oninput = match; s.show = () => { o.textContent = s.value; };
+  return s;
+});
+function match() {
+  const q = query.map((s) => { s.show(); return +s.value; }), scores = TOKENS.map(([, k]) => q[0] * k[0] + q[1] * k[1]), e = scores.map(Math.exp), sum = e.reduce((a, b) => a + b), share = e.map((x) => x / sum);
+  $("qk").replaceChildren();
+  TOKENS.forEach(([t, k, v], i) => { const r = el($("qk"), "tr"); el(r, "td", t); el(r, "td", k.join(", "), "num"); el(r, "td", `${q[0]}×${k[0]} + ${q[1]}×${k[1]} = ${scores[i]}`.replaceAll("-", "−"), "num"); shade(el(r, "td", pct(share[i]), "num"), share[i]); el(r, "td", v, "num"); });
+  const same = share.every((s) => Math.abs(s - share[0]) < 1e-9);
+  $("say3").textContent = `“You” takes home ${share.map((s, i) => `${pct(s)} of ${TOKENS[i][2]}`).join(" + ")} = ${share.reduce((a, s, i) => a + s * TOKENS[i][2], 0).toFixed(1)}. ` + (same ? "It looks for nothing, so it looks everywhere equally."
+    : share[0] > .7 ? "It now looks mostly at “Hey”, and takes home a number close to its value." : "Move the sliders until it looks mostly at “Hey”.");
+}
+match();
+
+// 4
+let marked = false;
+function grid() {
+  const names = CASES[0].t.split(" "), g = $("grid"); g.replaceChildren();
+  const h = el(g, "tr"); el(h, "th", "looks at →"); names.forEach((n) => el(h, "th", n));
+  GRID.forEach((row, a) => { const r = el(g, "tr"); el(r, "th", names[a]); row.forEach((p, b) => { const answer = marked && b === a + 1, c = el(r, "td", answer ? "answer" : b > a ? "🔒" : pct(p), answer ? "answer" : b > a ? "lock" : ""); if (b <= a) shade(c, p); }); });
+  $("answers").textContent = marked ? "Hide the answers" : "Where is the right answer?";
+  $("say4").textContent = marked ? "Each token must guess the next one, and that is the very next column. Without the lock, it could simply look there. (The last row has no answer yet: that is the new token.)" : "The first token can only look at itself. The second can look at two tokens, and so on.";
+}
+$("answers").onclick = () => { marked = !marked; grid(); }; grid();
+
+// 5
+let order = 0, withPositions = true;
+function ordered() {
+  bars($("next5"), withPositions ? ORDERS[order].next : SHUFFLED);
+  $("positions").textContent = withPositions ? "Take the positions away" : "Give the positions back";
+  $("say5").textContent = withPositions ? (order ? "In this strange order, the model expects “guys”." : "In the normal order, the model expects “doing”.") : "Without positions, both orders give exactly the same guess. The model can't tell them apart.";
+}
+choose($("orders"), ORDERS.map((o) => `Joey: ${o.t} …`), 0, (i) => { order = i; ordered(); });
+$("positions").onclick = () => { withPositions = !withPositions; ordered(); };
+
+// 6
+{
+  const g = $("context"), X = (i) => 80 + 108 * i, Y = (v) => 215 - 400 * (v - 1.6);
+  for (const v of [1.6, 1.8, 2]) { mk(g, "line", { x1: 45, x2: 775, y1: Y(v), y2: Y(v), stroke: "#e2e0d8" }); mk(g, "text", { x: 38, y: Y(v) + 5, "text-anchor": "end", fill: "#6b6a64" }, v.toFixed(1)); }
+  mk(g, "polyline", { points: CONTEXT.map(([, v], i) => `${X(i)},${Y(v)}`).join(" "), fill: "none", stroke: "#3d5afe", "stroke-width": 3 });
+  CONTEXT.forEach(([n, v], i) => { mk(g, "circle", { cx: X(i), cy: Y(v), r: 6, fill: "#3d5afe" }); mk(g, "text", { x: X(i) + (i ? 0 : 12), y: Y(v) - 13 + (i ? 0 : 12), "text-anchor": i ? "middle" : "start", fill: "#3d5afe", "font-weight": 700 }, v.toFixed(2)); mk(g, "text", { x: X(i), y: 238, "text-anchor": "middle", fill: "#6b6a64" }, n); });
+  mk(g, "text", { x: 410, y: 262, "text-anchor": "middle", fill: "#6b6a64" }, "tokens it can see");
+}
+</script>
+</body>
+</html>

@@ -68,3 +68,6 @@ a.card.row .title { font-size: 17px; margin: 0 0 2px; }
 .md .error { color: #b3261e; }
 
 @media (max-width: 600px) { .md { padding: 4px 18px 24px; } }
+
+/* On a phone, wide tables scroll by themselves instead of widening the page. */
+@media (max-width: 600px) { .md table { display: block; overflow-x: auto; } }

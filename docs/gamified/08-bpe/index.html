@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 08: Tokens from Pieces · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Tokens as colored chips, in the animation and in the playground */
+  .chips { font: 15px/2.1 var(--mono); overflow-wrap: anywhere; }
+  .chips span { padding: 3px 1px; border-radius: 4px; white-space: pre-wrap; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .chips i { font-style: normal; opacity: .4; }
+  .chips .c0 { background: #d5dcff; } .chips .c1 { background: #ffe0b8; } .chips .c2 { background: #c9ecd5; } .chips .c3 { background: #f3d1ec; }
+  .chips .unknown { background: var(--bad); color: #fff; }
+  .chips .new { outline: 2px solid var(--ink); }
+  #demo-chips { min-height: 64px; font-size: 22px; }
+  .demo-count { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+
+  textarea#code { min-height: 1700px; }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief details pre { margin: 8px 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; }
+  .brief ul, .brief ol { margin: 0 0 8px; padding-left: 22px; }
+  .sizes { padding: 16px 18px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes p, .play-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* The tokenizer playground */
+  .play-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .play-card { padding: 16px 18px; }
+  .play-card.locked .play-body { display: none; }
+  .play-card:not(.locked) .play-locked { display: none; }
+  .play-locked { margin: 0; color: var(--muted); }
+  .play-card label { font-weight: 600; }
+  .play-card textarea { display: block; width: 100%; min-height: 84px; margin: 6px 0 14px; padding: 8px 10px; resize: vertical; font: 14px/1.5 var(--mono); border: 1px solid var(--line); border-radius: 7px; }
+  .play-card input[type=range] { display: block; width: 100%; margin: 6px 0 4px; accent-color: var(--accent); }
+  .play-card h3 { font-size: 14px; margin: 18px 0 6px; }
+  .play-card h3 span { font-weight: 400; color: var(--muted); }
+  .play-card .msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; color: var(--bad); }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 08: Tokens from Pieces</h1>
+  <a href="../../conventional/08-bpe/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <div class="chips" id="demo-chips"></div>
+    <p class="demo-count" id="demo-count"></p>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>In Level 07, all but 1,000 words had to become <code>&lt;unk&gt;</code>. Whole words make poor tokens for two reasons: there are <strong>too many</strong> of them, and <strong>new ones</strong> keep turning up. Single characters have neither problem, but they make the text almost four times longer, and a model would first have to learn to spell.</p>
+      <p>Real LLMs use something in between, and you will build it: <strong>byte pair encoding</strong>, or <strong>BPE</strong>.</p>
+      <ol>
+        <li>Start with single characters.</li>
+        <li>Find the two neighbouring tokens that occur together most often, and <strong>join</strong> them into one new token.</li>
+        <li>Do it again, and again.</li>
+      </ol>
+      <p>Frequent words soon become a single token. Rare words are spelled from a few pieces, so <strong>no word is ever unknown</strong>.</p>
+      <details>
+        <summary>Show me one join with small numbers</summary>
+        <p>Imagine the text has only three different words:</p>
+        <pre>5 times  h o w
+3 times  h o t
+2 times  n o w
+
+h+o   5 + 3 = 8   ← most often: join it
+o+w   5 + 2 = 7
+o+t   3
+n+o   2
+
+5 times  ho w
+3 times  ho t
+2 times  n o w</pre>
+        <p>Then count again. Now <code>ho</code>+<code>w</code> is the most frequent pair, with 5, so <code>how</code> becomes a token.</p>
+      </details>
+      <details>
+        <summary>Why does the space belong to the word?</summary>
+        <p>First, the text is cut into <strong>pieces</strong>: a word with the space before it, punctuation with the space before it, or a single whitespace character such as a line break. Joins never cross from one piece into the next.</p>
+        <p>So <code>&nbsp;how</code>, with its space, and <code>how</code> are different tokens. That saves a token for almost every space, and it means that decoding is simple: put the tokens side by side, and the text is back.</p>
+      </details>
+      <details>
+        <summary>What is tokens.json?</summary>
+        <p>Your program learns the first 50 joins. All 1,906 would take minutes in the browser, so we learned them once and saved them in <code>tokens.json</code>, in the order they were learned. With the 94 characters, that makes 2,000 tokens. The first 50 joins in the file should be exactly yours.</p>
+        <p>These are also the tokens of <a href="../11-tiny-gpt/">Level 11</a>'s GPT. That is why we learn from its training text, the first 4,198,335 characters.</p>
+      </details>
+      <p>The program below has five steps, and each has one bug. Fix them until all five checks turn green. <strong>Then you can cut up any text you like with your own tokenizer.</strong></p>
+      <p class="credit">One run takes 5 to 10 seconds, most of it for learning. Dataset: <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">the transcripts of every <em>Friends</em> episode</a>, from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! You built a tokenizer that knows every word. <a href="#playground">Now try it on your own text ↓</a> Next, a network reads several of these tokens at once: <a href="../09-window-of-vectors/">Level 09: A Window of Vectors</a>.</div>
+    </div>
+
+    <div class="card output" style="margin-bottom:16px">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>Three ways to cut the test text</h2>
+      <table>
+        <thead><tr><th>Tokens</th><th>Different tokens</th><th>Length of the text</th><th>Unknown</th></tr></thead>
+        <tbody>
+          <tr><td>Characters</td><td>94</td><td>479,912</td><td>0</td></tr>
+          <tr class="ours"><td>Yours: BPE</td><td>2,000</td><td>162,187</td><td>0</td></tr>
+          <tr><td>Words, Level 04</td><td>21,978</td><td>128,065</td><td>1,820</td></tr>
+        </tbody>
+      </table>
+      <p>“Different tokens” are those known from the training text. The words leave out spaces and line breaks. BPE keeps them, and still needs only about a quarter more tokens.</p>
+      <p>The tokens of ChatGPT are made with the same idea, with many more joins. They start from <strong>bytes</strong> instead of characters, so that every language and every emoji can be written too.</p>
+    </div>
+  </section>
+</main>
+
+<div class="play-wrap" id="playground">
+  <section class="card play-card locked" id="play-card">
+    <h2>Tokenizer playground</h2>
+    <p class="play-locked">🔒 Pass all five checks to unlock this panel. It uses your own encode and decode.</p>
+    <div class="play-body">
+      <label for="play-text">Your text</label>
+      <textarea id="play-text" maxlength="2000" spellcheck="false" autocapitalize="off" autocomplete="off">Ross: PIVOT! Pivot! Pivot!
+Chandler: Shut up! Shut up! Shut uuuuup!</textarea>
+      <label for="joins" id="joins-label"></label>
+      <input type="range" id="joins" min="0" max="1906" step="1" value="1906">
+      <p class="note" id="joins-say"></p>
+      <h3>Your tokens <span id="bpe-count" role="status"></span></h3>
+      <div class="chips" id="bpe"></div>
+      <p class="msg" id="play-msg" role="status"></p>
+      <h3>Whole words <span id="word-count"></span></h3>
+      <div class="chips" id="words"></div>
+      <p class="note">Each color block is one token. Point at one to see its ID. A dot is a space, and ↵ is a line break. Words in <strong style="color:var(--bad)">red</strong> never occur in Level 04's training text, so a word model can't know them.</p>
+      <p class="note"><strong>Try this:</strong> move the slider slowly from left to right. Then type a word you made up, your name, or a sentence in another language.</p>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="starter"># Level 08: Tokens from pieces
+# `text` holds the whole Friends transcripts file.
+import json
+import re
+from collections import Counter
+
+train = text[:4198335]      # the text to learn the tokens from
+test = text[4419277:]       # Level 04's test text
+
+# 1. Cut the text into pieces: a word with the space before it,
+#    punctuation with the space before it, or one whitespace
+#    character. Count how often each piece occurs.
+PIECE = r"\w+|[^\w\s]+|\s"
+
+def pieces(text):
+    return Counter(re.findall(PIECE, text))
+
+# Join a pair of neighbours everywhere in a piece, left to right.
+def join(parts, pair):
+    joined, i = [], 0
+    while i < len(parts):
+        if parts[i:i + 2] == pair:
+            joined.append(parts[i] + parts[i + 1])
+            i += 2
+        else:
+            joined.append(parts[i])
+            i += 1
+    return tuple(joined)
+
+# 2. Learn. Every piece starts as single characters. Again and
+#    again, find the pair that occurs most often IN THE TEXT, and
+#    join it. If two pairs are equally frequent, take the larger one.
+def learn(text, n_merges):
+    split = {tuple(piece): count for piece, count in pieces(text).items()}
+    merges = []
+    for _ in range(n_merges):
+        pairs = Counter()
+        for parts, count in split.items():
+            for pair in zip(parts, parts[1:]):
+                pairs[pair] += 1
+        best = max(pairs, key=lambda pair: (pairs[pair], pair))
+        merges.append(best)
+        split = {join(parts, best): count for parts, count in split.items()}
+    return merges
+
+# The full list, learned the same way: 94 characters and 1,906 joins.
+with open("tokens.json") as f:
+    saved = json.load(f)
+vocab = list(saved["chars"]) + [a + b for a, b in saved["merges"]]
+token_id = {token: i for i, token in enumerate(vocab)}
+rank = {tuple(pair): i for i, pair in enumerate(saved["merges"])}
+
+# 3. Text -> token IDs. Start each piece as characters. Again and
+#    again, join the pair that was learned EARLIEST (the one with
+#    the lowest rank), until no learned pair is left.
+def encode(text):
+    ids = []
+    for piece in re.findall(PIECE, text):
+        parts = list(piece)
+        while len(parts) > 1:
+            pairs = list(zip(parts, parts[1:]))
+            best = next((pair for pair in pairs if pair in rank), None)
+            if best not in rank:
+                break
+            i = pairs.index(best)
+            parts[i:i + 2] = [best[0] + best[1]]
+        ids += [token_id[p] for p in parts if p in token_id]
+    return ids
+
+# 4. Token IDs -> text. The tokens already contain their spaces.
+def decode(ids):
+    return " ".join(vocab[i] for i in ids)
+
+# 5. How many characters does a token stand for, on average?
+def characters_per_token(text, ids):
+    return len(ids) / len(text)
+</script>
+
+<script type="text/plain" id="output-code">print("characters:", len(set(train)))
+P = pieces(train)
+print(f"pieces: {sum(P.values()):,} in total, {len(P):,} different")
+print("most common:", P.most_common(5))
+
+joins = learn(train, 50)
+print("first joins:", joins[:10])
+print("last join:", joins[-1])
+print("same as the file:", [list(pair) for pair in joins] == saved["merges"][:50])
+
+def tokens(text):
+    return [vocab[i] for i in encode(text)]
+
+line = "Joey: Hey, how you doin?"
+print("line:", tokens(line))
+print("names:", tokens("Ross and Chandler"))
+
+for word in [" Pivot", " PIVOT", " inhospitable", " Joshuasphone"]:
+    print(f"word{word}:", tokens(word))
+print("decoded:", repr(decode(encode(line))))
+
+ids = encode(test)
+print(f"test text: {len(test):,} characters, {len(ids):,} tokens")
+print(f"characters per token: {characters_per_token(test, ids):.3f}")
+print("decoding gives the test text back:", decode(ids) == test)
+
+# The words of Level 04, to compare with.
+words = re.findall(r"\w+|[^\w\s]", test)
+known = set(re.findall(r"\w+|[^\w\s]", text[:4419277]))
+print(f"as words: {len(words):,} tokens, {sum(w not in known for w in words):,} unknown")
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=5"></script>
+<script>
+// Fills an element with one colored chip per token. Spaces and line breaks
+// get a visible mark. label(i) gives the text to show on hover.
+function showChips(box, tokens, { label, kind = () => "" } = {}) {
+  box.replaceChildren(...tokens.map((token, i) => {
+    const chip = document.createElement("span");
+    chip.className = `c${i % 4} ${kind(i)}`;
+    if (label) chip.title = label(i);
+    for (const c of token) {
+      if (/\s/.test(c)) chip.append(Object.assign(document.createElement("i"), { textContent: c === " " ? "·" : c === "\n" ? "↵" : "⇥" }));
+      else chip.append(c);
+      if (c === "\n") chip.append("\n");
+    }
+    return chip;
+  }));
+}
+
+// The goal animation: every join of the real list that changes this line.
+// Each step is [number of the join, left part, right part].
+(() => {
+  const LINE = "Joey: Hey, how you doin?";
+  const STEPS = [[4,"i","n"],[5,"o","u"],[15," ","y"],[20," y","ou"],[24,"o","e"],[25," ","d"],[55," ","h"],[65,"J","oe"],[67,"Joe","y"],[80," ","H"],[91,"o","w"],[111," d","o"],[135," H","e"],[180," He","y"],[341," h","ow"]];
+  const box = document.getElementById("demo-chips"), count = document.getElementById("demo-count");
+  const say = (tokens) => { count.textContent = `${tokens.length} tokens`; };
+  const name = (s) => `“${s.replaceAll(" ", "·")}”`;
+  Level.demo(async ({ sleep, caption }) => {
+    let tokens = [...LINE];
+    showChips(box, tokens); say(tokens);
+    caption("At first, every character is a token. A dot is a space."); await sleep(3000);
+    for (const [number, a, b] of STEPS) {
+      const at = tokens.findIndex((t, i) => t === a && tokens[i + 1] === b);
+      tokens = [...tokens.slice(0, at), a + b, ...tokens.slice(at + 2)];
+      showChips(box, tokens, { kind: (i) => i === at ? "new" : "" }); say(tokens);
+      caption(`Join ${number}: ${name(a)} + ${name(b)}`);
+      await sleep(1000);
+    }
+    showChips(box, tokens);
+    caption("24 characters became 9 tokens. The joins were learned by counting which neighbours occur most often.");
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const show = (tokens) => Array.isArray(tokens) ? tokens.map(Level.repr).join(" ") : nothing;
+  const LINE = "Joey: Hey, how you doin?";
+  const WORDS = {
+    Pivot: [" P", "i", "v", "ot"],
+    PIVOT: [" P", "I", "V", "O", "T"],
+    inhospitable: [" in", "ho", "s", "p", "it", "able"],
+    Joshuasphone: [" J", "oshu", "as", "p", "hone"],
+  };
+
+  const checks = [
+    {
+      q: "How many pieces does the training text have, and which are the most common?",
+      got: (r) => `${r.pieces ?? nothing}; ${r.common ? r.common.map(([p, n]) => `${Level.repr(p)} ${n}`).join(", ") : nothing}`,
+      pass: (r) => r.pieces === "1,135,811 in total, 23,871 different" && same(r.common, [[",", 56615], [":", 56382], ["\n", 56164], [".", 49799], [" I", 24615]]),
+      hint: "A word should keep the space before it, if there is one, and so should punctuation. In a regular expression, a space followed by ? means “one space, or none”.",
+    },
+    {
+      q: "What are the first 10 joins and the 50th? Are all 50 the same as in tokens.json?",
+      got: (r) => `${r.joins ? r.joins.map((p) => p.map(Level.repr).join("+")).join(", ") : nothing}; 50th: ${r.last ? r.last.map(Level.repr).join("+") : nothing}; same: ${r.sameJoins ?? nothing}`,
+      pass: (r) => r.sameJoins === "True" && same(r.last, ["s", "t"])
+        && same(r.joins, [[" ", "t"], ["h", "e"], [" ", "a"], ["i", "n"], ["o", "u"], ["h", "a"], [" ", "w"], ["o", "n"], [" ", "s"], ["r", "e"]]),
+      hint: "First get the check above green. Then: the piece ' the' occurs more than 20,000 times, but its pairs are counted as if it occurred once. How often does each piece occur in the text?",
+    },
+    {
+      q: "Which tokens do 'Joey: Hey, how you doin?' and 'Ross and Chandler' become?",
+      got: (r) => `${show(r.line)}; ${show(r.names)}`,
+      pass: (r) => same(r.line, ["Joey", ":", " Hey", ",", " how", " you", " do", "in", "?"]) && same(r.names, ["Ross", " and", " Chandler"]),
+      hint: "First get check 1 green. Then: the joins must be made in the order in which they were learned. The code takes the first pair from the left that was learned at all, not the one with the lowest rank. min(pairs, key=...) can find that one. Pairs that were never learned need a rank higher than all the others.",
+    },
+    {
+      q: "Which pieces spell words that are rare or new? Does decoding give the text back?",
+      got: (r) => `${Object.keys(WORDS).map((w) => show(r[w])).join("; ")}; decoded: ${r.decoded == null ? nothing : Level.repr(r.decoded)}`,
+      pass: (r) => Object.entries(WORDS).every(([w, tokens]) => same(r[w], tokens)) && r.decoded === LINE,
+      hint: "First get the checks above green. Then look at the decoded text: it has too many spaces. The tokens already contain the spaces of the text, so what should go between them?",
+    },
+    {
+      q: "How long is the test text in tokens, and how many characters does each token stand for?",
+      got: (r) => `${r.test ?? nothing}; ${r.ratio ?? nothing} per token; decoded: ${r.back ?? nothing}; as words: ${r.words ?? nothing}`,
+      pass: (r) => r.test === "479,912 characters, 162,187 tokens" && r.ratio === "2.959" && r.back === "True" && r.words === "128,065 tokens, 1,820 unknown",
+      hint: "First get the checks above green. A token stands for at least one character, so the average can't be below 1. “Characters per token”: what must be divided by what?",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: String.raw`PIECE = r"\w+|[^\w\s]+|\s"`, good: String.raw`PIECE = r" ?\w+| ?[^\w\s]+|\s"`,
+      why: "Let words and punctuation keep the space before them. Every space was a piece of its own.",
+    },
+    {
+      bad: "pairs[pair] += 1\n", good: "pairs[pair] += count\n",
+      why: "Count a pair as often as its piece occurs in the text. A frequent word counted no more than a rare one.",
+    },
+    {
+      bad: "best = next((pair for pair in pairs if pair in rank), None)", good: "best = min(pairs, key=lambda pair: rank.get(pair, len(vocab)))",
+      why: "Join the pair that was learned earliest. The code took the first learned pair from the left.",
+    },
+    {
+      bad: '" ".join(', good: '"".join(',
+      why: "Put nothing between the tokens. They already contain the spaces of the text.",
+    },
+    {
+      bad: "len(ids) / len(text)", good: "len(text) / len(ids)",
+      why: "Divide the characters by the tokens. It was the other way round, which gave tokens per character.",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    texts = {
+        "pieces": "pieces", "same as the file": "sameJoins", "test text": "test",
+        "characters per token": "ratio", "decoding gives the test text back": "back", "as words": "words",
+    }
+    values = {"most common": "common", "first joins": "joins", "last join": "last", "line": "line", "names": "names", "decoded": "decoded"}
+    result = {}
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label in texts:
+            result[texts[label]] = value.strip()
+        elif label in values:
+            result[values[label]] = literal(value)
+        elif label.startswith("word "):
+            result[label[5:]] = literal(value)
+    return result
+`;
+
+  // ---------- The playground, with the learner's own encode and decode ----------
+
+  // Added to the learner's variables after a run that passed. To use fewer
+  // joins, _play hides the later ones from encode for a moment.
+  const HELPERS = `
+def _play(sample, n):
+    global rank
+    full = rank
+    rank = {pair: i for pair, i in full.items() if i < n}
+    try:
+        ids = encode(sample)
+    finally:
+        rank = full
+    return {
+        "ids": ids, "tokens": [decode([i]) for i in ids], "back": decode(ids) == sample,
+        "missing": sorted({c for c in sample if c not in token_id}),
+        "words": [[w, w in known or not w.strip()] for w in re.findall(r"\\w+|[^\\w\\s]|\\s", sample)],
+        "join": saved["merges"][n - 1] if n else None,
+    }
+`;
+
+  const $ = (id) => document.getElementById(id), count = (n) => n.toLocaleString("en");
+  const plural = (n, word) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
+  let version = 0;       // changes when the panel locks, so late answers are dropped
+  let busy = false, again = false;
+
+  function lock() {
+    version++;
+    busy = again = false;
+    $("play-card").classList.add("locked");
+  }
+
+  async function unlock() {
+    const mine = ++version;
+    busy = again = false;
+    try {
+      await Level.callCode(`exec(${JSON.stringify(HELPERS)}, encode.__globals__)`);
+    } catch (e) {
+      if (mine === version) $("play-msg").textContent = e.message;
+    }
+    if (mine !== version) return;
+    await update();
+    if (mine === version) $("play-card").classList.remove("locked");
+  }
+
+  // Ask Python for the tokens. While it works, only remember that there is
+  // something newer to ask, so that moving the slider stays smooth.
+  async function update() {
+    const joins = +$("joins").value;
+    $("joins-label").textContent = `Joins: ${count(joins)} of 1,906`;
+    if (busy) { again = true; return; }
+    const mine = version, sample = $("play-text").value;
+    busy = true;
+    try {
+      const r = await Level.callCode(`_play(${JSON.stringify(sample)}, ${joins})`);
+      if (mine !== version) return;
+      draw(r, joins);
+    } catch (e) {
+      if (mine !== version) return;
+      $("play-msg").textContent = e.message;
+    }
+    busy = false;
+    if (again) { again = false; return update(); }
+  }
+
+  function draw(r, joins) {
+    const length = [...r.tokens.join("")].length, mark = (s) => `“${s.replaceAll(" ", "·").replaceAll("\n", "↵")}”`;
+    $("joins-say").textContent = joins ? `The last join allowed: ${mark(r.join[0])} + ${mark(r.join[1])}` : "No joins: every character is a token.";
+    $("bpe-count").textContent = `${plural(r.ids.length, "token")}` + (r.ids.length ? `, ${(length / r.ids.length).toFixed(2)} characters per token` : "");
+    showChips($("bpe"), r.tokens, { label: (i) => `ID ${r.ids[i]}` });
+    $("play-msg").textContent = r.missing.length ? `Left out: ${r.missing.join(" ").replace("\t", "the tab ⇥")} — not among the 94 characters of our training text. Real LLMs start from bytes, so they can write every character.`
+      : r.back ? "" : "Decoding doesn't give your text back.";
+    const words = r.words.filter(([w]) => w.trim()), unknown = words.filter(([, known]) => !known).length;
+    $("word-count").textContent = `${plural(words.length, "token")}, ${count(unknown)} unknown`;
+    // Whitespace is no token here. It is shown without a color.
+    $("words").replaceChildren();
+    let n = 0;
+    for (const [w, known] of r.words) {
+      if (!w.trim()) { $("words").append(w === "\n" ? document.createElement("br") : " "); continue; }
+      const chip = document.createElement("span");
+      chip.className = known ? `c${n % 4}` : "unknown";
+      chip.textContent = w;
+      if (!known) chip.title = "never seen in training";
+      $("words").append(chip);
+      n++;
+    }
+  }
+
+  $("play-text").oninput = $("joins").oninput = update;
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-08/python-v1",
+    timeLimitMs: 40000,
+    files: { "tokens.json": "../../assets/tiny-gpt/tokens.json" },
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => unlock(),
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

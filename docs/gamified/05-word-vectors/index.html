@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 05: Words as Vectors · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Goal animation stage */
+  #demo-map { display: block; width: 100%; max-height: 300px; font: 14px var(--mono); }
+  #demo-map text { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; text-anchor: middle; fill: var(--ink); }
+  .demo-more { margin: 6px 0 0; }
+  .demo-more a, .brief a, .map-card a { color: var(--accent); }
+
+  textarea#code { min-height: 1400px; }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief details pre { margin: 8px 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; }
+  .brief ul { margin: 0 0 8px; padding-left: 20px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes { padding: 16px 18px; margin-bottom: 16px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes p, .map-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* The map panel */
+  .map-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .map-card { padding: 16px 18px; }
+  .map-card.locked .map-body { display: none; }
+  .map-card:not(.locked) .map-locked { display: none; }
+  .map-locked { margin: 0; color: var(--muted); }
+  .map-body { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (max-width: 900px) { .map-body { grid-template-columns: 1fr; } }
+  .map-card .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .map-card .row button { font-size: 13px; padding: 4px 11px; }
+  .map-card .row button.on { border-color: var(--accent); background: #e8ecff; }
+  .map-card .row label { font-weight: 600; min-width: 8.8em; }
+  .map-card input[type=range] { flex: 1 1 200px; min-width: 0; accent-color: var(--accent); }
+  .map-card input[type=text] { width: 10em; font: 14px var(--mono); padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; }
+  #groups button { display: inline-flex; align-items: center; gap: 6px; }
+  #groups button:not(.on) { opacity: .5; }
+  #groups button.on { border-color: var(--line); background: var(--panel); }
+  #groups i { width: 10px; height: 10px; border-radius: 50%; }
+  #map { display: block; width: 100%; font: 14px var(--mono); cursor: grab; touch-action: pan-y; }
+  #map text { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+  #chart { display: block; width: 100%; font: 13px system-ui, sans-serif; }
+  .map-card h3 { font-size: 14px; margin: 14px 0 6px; }
+  .map-card h3:first-child { margin-top: 0; }
+  #why table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  #why th, #why td { padding: 4px 6px; border-top: 1px solid var(--line); text-align: right; font-weight: 400; }
+  #why th:first-child, #why td:first-child { text-align: left; font-family: var(--mono); }
+  #why thead th { border: 0; color: var(--muted); }
+  #add-msg { font-size: 14px; color: var(--muted); }
+  #add-msg.bad { color: var(--bad); }
+  .map-card select { font: 14px system-ui, sans-serif; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); }
+  #ends { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  #ends th, #ends td { padding: 4px 6px; border-top: 1px solid var(--line); text-align: left; font-weight: 400; }
+  #ends td + td { font-family: var(--mono); }
+  #ends thead th { border: 0; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 05: Words as Vectors</h1>
+  <a href="../../conventional/05-word-vectors/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <svg id="demo-map" viewBox="0 0 1000 300" role="img" aria-label="Eight animals move from random places on a line to the corners of a box"></svg>
+    <p class="demo-more"><strong>Start here:</strong> <a href="../../demos/animals/">see step by step how the animals get their places →</a> It takes a few minutes and uses no code. Then come back and build the same thing for <em>Friends</em>.</p>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>Give every word a place on a map, using nothing but the <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">transcripts of every <em>Friends</em> episode</a>. The method is the one from <a href="../../demos/animals/">the animals</a>, with three changes for real text:</p>
+      <ul>
+        <li><strong>Ticks become counts</strong>, because pairs of words occur many times.</li>
+        <li><strong>Counts are re-weighted.</strong> Tokens such as <code>.</code> and <code>you</code> are next to almost everything, so they say little. We ask instead how strongly two words <em>belong together</em>: how much more often the pair occurs than by chance. We call this their <strong>association</strong>.</li>
+        <li><strong>We look both ways</strong>, at the word before and the word after.</li>
+      </ul>
+      <details id="chance">
+        <summary>What does "by chance" mean?</summary>
+        <p>Imagine that every word keeps its count, but the words are paired up at random, without any meaning. Common words would still meet often, just because there are so many of them. The <strong>expected</strong> count is how often a pair would meet in that random text:</p>
+        <pre>expected    = row sum × column sum / sum of the whole table
+association = ln(count / expected), but never less than 0</pre>
+        <p>For example, <code>my</code> followed by <code>God</code>:</p>
+        <pre>expected    = 7,985 × 1,491 / 2,061,270 = 5.78
+count       = 891
+association = ln(891 / 5.78) = 5.04</pre>
+        <p>By chance, <code>my God</code> would occur about 6 times. It occurs 891 times, 154 times more often, so the two words clearly belong together. If a pair occurs exactly as often as by chance, the result is <code>ln(1) = 0</code>. If it occurs less often, the logarithm is negative, and we use 0 instead.</p>
+        <p>In textbooks this is called <strong>PPMI</strong>, positive pointwise mutual information. It comes from information theory.</p>
+      </details>
+      <p>The program below does this in five steps, but each step has a bug. Fix them until all five checks turn green. <strong>Then the map under the code unlocks, and it is drawn from your own vectors.</strong></p>
+      <p>The words are the 1,000 most frequent tokens. New here is <strong>NumPy</strong>, a library for tables of numbers: <code>M[2, 5]</code> is the cell in row 2 and column 5, and <code>U[:, :d]</code> is the first <code>d</code> columns of every row. <strong>SVD</strong> is the step that finds the points, as in the animal game.</p>
+      <p class="credit">One run takes 5 to 10 seconds, most of it for the SVD. Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! You turned words into vectors. <a href="#your-map">See the map made by your code ↓</a> When you are done, go on to <a href="../06-gradient-descent/">Level 06: Learning by Small Steps</a>.</div>
+    </div>
+
+    <div class="card output" style="margin-bottom:16px">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>How long are the vectors?</h2>
+      <table>
+        <thead><tr><th>Model</th><th>Numbers per token</th></tr></thead>
+        <tbody>
+          <tr class="ours"><td>Yours, on the map</td><td>3</td></tr>
+          <tr class="ours"><td>Yours, the vectors</td><td>64</td></tr>
+          <tr><td>GPT-2 small (2019)</td><td>768</td></tr>
+          <tr><td>GPT-3 175B (2020)</td><td>12,288</td></tr>
+        </tbody>
+      </table>
+      <p>The makers of ChatGPT, Claude and Gemini don't publish this number. LLMs learn their vectors by training, while yours come from counting. Longer vectors can hold more differences between words, but they alone don't make a better model.</p>
+    </div>
+  </section>
+</main>
+
+<div class="map-wrap" id="your-map">
+  <section class="card map-card locked" id="map-card">
+    <h2>Your map of <em>Friends</em></h2>
+    <p class="map-locked" id="map-locked">🔒 Pass all five checks to unlock this map. It is drawn from the vectors your code makes.</p>
+    <div class="map-body">
+      <div>
+        <p class="note" id="size-note" style="margin: 0 0 12px"></p>
+        <div class="row" id="sets"></div>
+        <div class="row" id="groups"></div>
+        <form class="row" id="add"><label for="add-word">Add a word</label><input type="text" id="add-word" spellcheck="false" autocapitalize="off" autocomplete="off"><button>Add</button><span id="add-msg" role="status"></span></form>
+        <div class="row"><label for="d" id="dl"></label><input type="range" id="d" min="1" max="10" value="3"><button id="spin">Spin</button></div>
+        <div class="row" id="axes"><label>Shown on the map</label></div>
+        <svg id="map" viewBox="0 0 860 620" role="img" aria-label="Words placed by their vectors"></svg>
+        <p class="note" id="say"></p>
+        <table id="ends"><thead><tr><th>Number</th><th>Words at one end</th><th>Words at the other end</th></tr></thead><tbody></tbody></table>
+        <p class="note">Your code never saw the groups. The colours were added afterwards. Number 1 spreads the shown words out the most, number 2 the second most, and so on. They are worked out again for every choice of words, and nobody decides what they mean.</p>
+      </div>
+      <div>
+        <div id="scorecard">
+          <h3>Words whose closest word is from the same group</h3>
+          <svg id="chart" viewBox="0 0 460 190" role="img" aria-label="Share of words whose closest word is from the same group, by numbers per word"></svg>
+        </div>
+        <h3 id="nh"></h3>
+        <div class="row" id="near"></div>
+        <div id="why"></div>
+        <p class="note">The neighbours most strongly associated with both words, with their counts.</p>
+        <p class="note"><strong>Extra:</strong> can vectors also help to predict the next word? <a href="../../demos/borrow/">Borrow from neighbours →</a></p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="starter"># Level 05: Words as vectors
+# `text` holds the whole Friends transcripts file.
+import re
+from collections import Counter
+import numpy as np
+
+tokens = re.findall(r"\w+|[^\w\s]", text)
+
+# The 1,000 most frequent tokens. idx gives each one its row number.
+freq = Counter(tokens)
+vocab = sorted(freq, key=lambda w: (-freq[w], w))[:1000]
+idx = {w: i for i, w in enumerate(vocab)}
+
+# 1. Count. Each word has one row in M.
+#    Columns 0-999:     how often each word comes right before it.
+#    Columns 1000-1999: how often each word comes right after it.
+M = np.zeros((1000, 2000))
+for (a, b), n in Counter(zip(tokens, tokens[1:])).items():
+    if a in idx and b in idx:
+        M[idx[a], 1000 + idx[b]] += n   # b comes after a
+        M[idx[a], idx[b]] += n          # a comes before b
+
+# 2. Re-weight. How much more often does a pair occur than by chance?
+#    `expected` is the count if words were paired up at random.
+#    Pairs that occur less often than by chance must get 0.
+def ppmi(M):
+    expected = M.sum(axis=1, keepdims=True) * M.sum(axis=0) / M.sum()
+    association = np.zeros_like(M)
+    seen = M > 0
+    association[seen] = np.log(M[seen] / expected[seen])
+    return association
+
+P = ppmi(M)
+
+# 3. Compare. Scale every row to length 1, so that only the
+#    direction counts and frequent words don't win by size.
+def unit(X):
+    return X / np.linalg.norm(X, axis=1, keepdims=True)
+
+# The k words whose rows in X are most similar to the word's row.
+def neighbours(X, word, k=5):
+    if word not in idx:
+        return []
+    similarity = X @ X[idx[word]]
+    others = [w for w in vocab if w != word]
+    others.sort(key=lambda w: (-similarity[idx[w]], w))
+    return [(w, float(similarity[idx[w]])) for w in others[:k]]
+
+# 4. Squeeze. SVD finds the points for every column. The vector of a
+#    word is its first d numbers: U says where, S says how strong.
+U, S, Vt = np.linalg.svd(P, full_matrices=False)
+
+def vectors(d):
+    return U[:, :d]
+
+# 5. Place some words on a map, with d numbers each: move the middle
+#    of every column to 0, then squeeze again, for these words only.
+def place(words, d=3):
+    X = unit(vectors(64))[[idx[w] for w in words]]
+    X = X - X.mean()
+    u, s, _ = np.linalg.svd(X, full_matrices=False)
+    return u[:, :d] * s[:d]
+</script>
+
+<script type="text/plain" id="output-code">def show(pairs):
+    return ", ".join(f"{w} {s:.3f}" for w, s in pairs)
+
+print("table:", M.shape[0], "x", M.shape[1], "with", np.count_nonzero(M), "cells above 0")
+print("'New' right before 'York':", int(M[idx["York"], idx["New"]]))
+print("'York' right after 'New':", int(M[idx["New"], 1000 + idx["York"]]))
+print(f"association of 'New York': {P[idx['New'], 1000 + idx['York']]:.3f}")
+print(f"association of 'the .': {P[idx['the'], 1000 + idx['.']]:.3f}")
+print("close to 'two', by counts:", show(neighbours(M, "two")))
+print("close to 'two', by association:", show(neighbours(P, "two")))
+print("close to 'two', 64 numbers:", show(neighbours(vectors(64), "two")))
+print("close to 'coffee', 64 numbers:", show(neighbours(vectors(64), "coffee", 3)))
+
+# 57 words in 10 groups. Your code never sees the groups.
+GROUPS = {
+    "Names": "Monica Rachel Ross Chandler Joey Phoebe",
+    "Numbers": "two three four five six ten",
+    "People": "mom dad mother father sister brother",
+    "Places": "apartment bedroom office room kitchen bathroom",
+    "Food & things": "coffee wine food money water",
+    "Verbs": "eat buy wear take give find",
+    "-ing verbs": "going looking talking doing getting trying",
+    "Past verbs": "went came took said told got",
+    "Feelings": "happy sorry glad nice",
+    "Pronouns": "he she they we I you",
+}
+group = {w: name for name, ws in GROUPS.items() for w in ws.split()}
+words = list(group)
+
+# How many words have their closest word on the map in the same group?
+for d in 1, 2, 3:
+    X, hits = place(words, d), 0
+    for i, w in enumerate(words):
+        distance = np.linalg.norm(X - X[i], axis=1)
+        distance[i] = np.inf
+        hits += group[words[distance.argmin()]] == group[w]
+    print(f"same group, {d} numbers: {hits} of {len(words)}")
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=4"></script>
+<script>
+// The goal animation: the game of the animals demo, played for real.
+(() => {
+  const F = [["flies glides soars flaps", "runs jumps trots gallops"], ["hunts stalks pounces", "nibbles munches grazes"], ["hides escapes", "obeys returns"]].map((p) => p.map((s) => s.split(" ")));
+  const A = { owl: "000", falcon: "001", sparrow: "010", duck: "011", wolf: "100", dog: "101", deer: "110", cow: "111" };
+  const LEFT_OUT = ["hides", "hunts", "nibbles", "glides", "escapes", "stalks", "runs", "returns"];
+  const names = Object.keys(A), verbs = F.flat(2);
+  const seen = names.map((a, i) => verbs.map((v) => +F.some((f, k) => f[A[a][k]].includes(v) && LEFT_OUT[i] !== v)));
+  const unit = (v, n) => { const l = Math.hypot(...v); return v.map((x) => x * n / l); };
+  const START = verbs.map((_, j) => Math.sin(j * 7.3 + 2));   // fixed "random" points
+  const places = (points, found) => {
+    const t = seen.map((r) => r.reduce((s, x, j) => s + x * points[j], 0)), m = t.reduce((a, b) => a + b) / 8;
+    return found.reduce((v, u) => { const dot = v.reduce((s, x, i) => s + x * u[i], 0); return v.map((x, i) => x - dot * u[i]); }, t.map((x) => x - m));
+  };
+  const next = (p) => unit(verbs.map((_, j) => seen.reduce((s, r, i) => s + r[j] * p[i], 0)), 10);
+  // The places after every round, for each of the three numbers.
+  const games = [], found = [];
+  for (let k = 0; k < 3; k++) {
+    let w = unit(START, 10); const rounds = [places(w, found)];
+    for (let r = 0; r < 40; r++) { w = next(rounds.at(-1)); rounds.push(places(w, found)); }
+    games.push(rounds); found.push(unit(rounds.at(-1), 1));
+  }
+  const svg = document.getElementById("demo-map"), NS = "http://www.w3.org/2000/svg";
+  const mk = (tag, at, text) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; svg.append(e); return e; };
+  function draw(x, y, z, flat, turn) {
+    svg.replaceChildren();
+    const p = names.map((_, i) => { const c = Math.cos(turn), s = Math.sin(turn), X = x[i] * c + z[i] * s, Z = -x[i] * s + z[i] * c; return [500 + 17 * X * (1.5 - .5 * flat), 150 + (7.4 * y[i] - 2.4 * Z) * flat]; });
+    if (flat < .5) mk("line", { x1: 40, x2: 960, y1: 150, y2: 150, stroke: "#e2e0d8" });
+    names.forEach((a, i) => names.forEach((b, j) => { if (j > i && [0, 1, 2].filter((k) => A[a][k] !== A[b][k]).length === 1) mk("line", { x1: p[i][0], y1: p[i][1], x2: p[j][0], y2: p[j][1], stroke: "#3d5afe", opacity: .35 * flat }); }));
+    const order = names.map((_, i) => i).sort((i, j) => p[i][0] - p[j][0]);
+    names.forEach((a, i) => { const lift = [-22, 32, -48, 58][order.indexOf(i) % 4]; mk("circle", { cx: p[i][0], cy: p[i][1], r: 6, fill: "#1d1d1b" }); mk("text", { x: p[i][0], y: p[i][1] + lift * (1 - flat) - 13 * flat }, a); });
+  }
+  const zero = names.map(() => 0), mix = (a, b, q) => a.map((v, i) => v + (b[i] - v) * q), last = games.map((g) => g.at(-1));
+  Level.demo(async ({ sleep, caption, reduced }) => {
+    const tween = async (ms, f) => { const n = reduced ? 1 : Math.round(ms / 30); for (let i = 1; i <= n; i++) { f(1 - (1 - i / n) ** 2); await sleep(30); } };
+    draw(games[0][0], zero, zero, 0, 0);
+    caption("A program reads 64 short sentences about 8 animals. Every verb starts with random points."); await sleep(3200);
+    caption("An animal's place is the total of its verbs' points. Animals that share verbs pull together.");
+    for (let r = 0; r < 14; r++) await tween(260, (q) => draw(mix(games[0][r], games[0][r + 1], q), zero, zero, 0, 0));
+    caption("One number per animal: flyers on one side, runners on the other. Nobody told the program."); await sleep(3000);
+    caption("A second number splits hunters from plant-eaters.");
+    await tween(1500, (q) => draw(last[0], last[1].map((v) => v * q), zero, q, 0)); await sleep(2200);
+    caption("A third number splits wild from tame. Now do the same for the words of Friends.");
+    await tween(2400, (q) => draw(last[0], last[1], last[2].map((v) => v * q), 1, .55 * q));
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  const TWO_64 = "three 0.907, five 0.891, four 0.876, six 0.823, ten 0.801";
+
+  const checks = [
+    {
+      q: "How many cells of the table are above 0, and how often does 'New' come right before 'York'?",
+      got: (r) => `${r.cells ?? nothing} cells; before: ${r.before ?? nothing}, after: ${r.after ?? nothing}`,
+      pass: (r) => r.cells === "1000 x 2000 with 126030 cells above 0" && r.before === "93" && r.after === "93",
+      hint: "Every pair must be written down twice: in the row of its first word, and in the row of its second word. 'New York' tells us something about 'New' (York comes after it) and about 'York' (New comes before it). Whose row does the second line fill?",
+    },
+    {
+      q: "How strong is the association of 'New York' and of 'the .'?",
+      got: (r) => `${r.newYork ?? nothing}; ${r.theDot ?? nothing}`,
+      pass: (r) => r.newYork === "9.018" && r.theDot === "0.000",
+      hint: "The logarithm is negative when a pair occurs less often than by chance. What does the comment above ppmi say such pairs must get? np.maximum(a, 0) replaces every negative number in a table with 0.",
+    },
+    {
+      q: "Which 5 words are closest to 'two', by counts and by association?",
+      got: (r) => `${r.byCounts || nothing}; ${r.byAssociation || nothing}`,
+      pass: (r) => r.byCounts === "guys 0.748, three 0.680, kids 0.625, four 0.605, sure 0.600"
+        && r.byAssociation === "three 0.554, five 0.520, four 0.466, six 0.429, few 0.414",
+      hint: "A similarity must be between -1 and 1. If yours are much bigger, frequent words win because their rows are long. There is a function above neighbours that scales rows to length 1. Is it used?",
+    },
+    {
+      q: "With 64 numbers per word, which words are closest to 'two' and 'coffee'?",
+      got: (r) => `${r.two64 || nothing}; ${r.coffee64 || nothing}`,
+      pass: (r) => r.two64 === TWO_64 && r.coffee64 === "money 0.816, wine 0.801, food 0.785",
+      hint: "SVD sorts the columns of U by importance, and S says how important each one is. Without S, column 64 counts as much as column 1. Compare the last line of vectors with the last line of place.",
+    },
+    {
+      q: "On the map, how many of the 57 words have a closest word from their own group, with 2 and with 3 numbers?",
+      got: (r) => `2 numbers: ${r.same2 ?? nothing}; 3 numbers: ${r.same3 ?? nothing}`,
+      pass: (r) => r.same2 === "47 of 57" && r.same3 === "55 of 57",
+      hint: "The middle of every column must be 0. X.mean() is a single number, the average of the whole table. NumPy can also give one average per column: look at how sum is used in ppmi.",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "M[idx[a], idx[b]] += n          #", good: "M[idx[b], idx[a]] += n          #",
+      why: "Write 'a comes before b' in the row of b. The line filled the row of a, so every word was described by its next words twice.",
+    },
+    {
+      bad: "return association\n", good: "return np.maximum(association, 0)\n",
+      why: "Pairs that occur less often than by chance get 0. Their logarithm is negative.",
+    },
+    {
+      bad: "similarity = X @ X[idx[word]]", good: "similarity = unit(X) @ unit(X)[idx[word]]",
+      why: "Scale the rows to length 1 before comparing. Otherwise frequent words win because their numbers are bigger.",
+    },
+    {
+      bad: "return U[:, :d]\n", good: "return U[:, :d] * S[:d]\n",
+      why: "Multiply by S, so that important columns count more than unimportant ones.",
+    },
+    {
+      bad: "X.mean()", good: "X.mean(axis=0)",
+      why: "Subtract the average of each column, not one average of the whole table.",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    names = {
+        "table": "cells", "'New' right before 'York'": "before", "'York' right after 'New'": "after",
+        "association of 'New York'": "newYork", "association of 'the .'": "theDot",
+        "close to 'two', by counts": "byCounts", "close to 'two', by association": "byAssociation",
+        "close to 'two', 64 numbers": "two64", "close to 'coffee', 64 numbers": "coffee64",
+        "same group, 2 numbers": "same2", "same group, 3 numbers": "same3",
+    }
+    result = {}
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label in names:
+            result[names[label]] = value.strip()
+    return result
+`;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- The map, drawn from the learner's own code ----------
+
+  const COL = ["#8a4fbf", "#b06a00", "#d0408a", "#0b7f91", "#6d5a3a", "#c2362b", "#e0701a", "#7c1f3f", "#1b8a4b", "#3d5afe"];
+  const SETS = [["Chosen groups", 0], ["50 most popular tokens", 50], ["100 most popular", 100]];
+  const NS = "http://www.w3.org/2000/svg", svg = $("map");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let vocab = [], groups = [], extra = [], set = 0, d = 3, who = "coffee";
+  let words = [], lab = [], X = [], kept = [], at = [];
+  let yaw = .6, pitch = .35, s2 = 1, s3 = 1, drag = null, moved = false, raf = 0, spinning = false;
+  let version = 0;   // changes with every question, so late answers are dropped
+  let runs = 0;      // changes with every run or edit of the learner's code
+  let axes = [0, 1, 2];   // the numbers drawn left-right, up-down and in depth
+  let counts = null;      // how often each word occurs, once the big vocabulary is ready
+
+  // 9,000 more words, with the learner's table and SVD. A new word gets a row of
+  // counts next to the same 1,000 common words, the same re-weighting, and the
+  // same directions. The learner's own 1,000 vectors stay exactly as they are.
+  const MORE_WORDS = `
+def _more(total):
+    import re
+    from collections import Counter
+    import numpy as np
+    tokens = re.findall(r"\\w+|[^\\w\\s]", text)
+    freq = Counter(tokens)
+    rest = [w for w in sorted(freq, key=lambda w: (-freq[w], w)) if w not in idx][:total - len(vocab)]
+    n, new = len(vocab), {w: i for i, w in enumerate(rest)}
+    counts = np.zeros((len(rest), 2 * n), dtype=np.int32)
+    for (a, b), k in Counter(zip(tokens, tokens[1:])).items():
+        if a in new and b in idx:
+            counts[new[a], n + idx[b]] += k
+        if b in new and a in idx:
+            counts[new[b], idx[a]] += k
+    columns, everything = M.sum(axis=0), M.sum()
+    def weigh(rows):
+        rows = rows.astype(float)
+        out = np.zeros_like(rows)
+        seen = rows > 0
+        out[seen] = np.log((rows / np.maximum(rows.sum(axis=1, keepdims=True), 1) * everything / np.maximum(columns, 1))[seen])
+        return np.maximum(out, 0)
+    X = vectors(64)
+    directions = P.T @ X / (X ** 2).sum(axis=0)
+    added = np.concatenate([weigh(counts[i:i + 500]) @ directions for i in range(0, len(rest), 500)])
+    placed = np.linalg.norm(added, axis=1) > 0    # a word without common neighbours has no place
+    all_idx = {**idx, **{w: n + i for w, i in new.items() if placed[i]}}
+    all_X = np.concatenate([X, added])
+    ns = place.__globals__
+
+    # The learner's own place(), with the longer list of words.
+    def big_place(words, d):
+        old = ns["idx"], ns["vectors"]
+        ns["idx"], ns["vectors"] = all_idx, lambda d: all_X[:, :d]
+        try:
+            return place(words, d)
+        finally:
+            ns["idx"], ns["vectors"] = old
+    def rows(w):
+        i = all_idx[w]
+        return (M[i], P[i]) if i < n else (counts[i - n], weigh(counts[i - n:i - n + 1])[0])
+    return big_place, rows, [[w, freq[w]] for w in all_idx]
+_big_place, _rows, _words = _more(10000)
+`;
+
+  const el = (tag, text) => { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; };
+  const mk = (p, tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; p.append(e); return e; };
+  const button = (text, action) => { const b = el("button", text); b.type = "button"; b.onclick = action; return b; };
+
+  function lock() {
+    version++;
+    runs++;
+    stop();
+    $("map-card").classList.add("locked");
+  }
+
+  async function unlock() {
+    const asked = ++version, mine = ++runs;
+    counts = null;
+    $("size-note").textContent = "Adding 9,000 more words…";
+    try {
+      const [v, g] = await Level.callCode("[vocab, list(GROUPS.items())]");
+      if (asked !== version) return;
+      vocab = v;
+      const off = groups.filter((x) => !x.on).map((x) => x.name);
+      groups = g.map(([name, ws], i) => ({ name, col: COL[i], on: !off.includes(name), words: ws.split(" ") }));
+      $("groups").replaceChildren(...groups.map((x) => {
+        const b = button(null, () => { if (x.on && groups.filter((y) => y.on).length < 3) return; x.on = !x.on; refresh(); }), i = el("i");
+        i.style.background = x.col; b.append(i, x.name); x.button = b; return b;
+      }));
+      $("map-card").classList.remove("locked");
+      await refresh();
+    } catch (e) { if (asked === version) $("say").textContent = e.message; return; }
+    try {
+      await Level.callCode(`exec(${JSON.stringify(MORE_WORDS)}, place.__globals__)`);
+      const list = await Level.callCode("_words");
+      if (mine !== runs) return;
+      counts = new Map(list);
+      vocab = list.map(([w]) => w);
+      $("size-note").textContent = `You debugged with 1,000 words, so that every run is quick. This map knows ${vocab.length.toLocaleString("en")}: the other words got their vectors in the same way, from your table and your SVD.`;
+      if (extra.some((w) => !words.includes(w))) refresh();
+    } catch (e) { if (mine === runs) $("size-note").textContent = "This map knows the 1,000 words of your code. Adding more words didn't work with it."; }
+  }
+
+  // Ask the learner's place() for the shown words. With all their numbers we
+  // can use as many as the slider says.
+  async function refresh() {
+    const asked = ++version;
+    const own = (w) => groups.findIndex((g) => g.words.includes(w));
+    const shown = SETS[set][1] ? vocab.slice(0, SETS[set][1]) : groups.filter((g) => g.on).flatMap((g) => g.words);
+    const list = [...shown, ...extra.filter((w) => !shown.includes(w) && vocab.includes(w))];
+    try {
+      const rows = await Level.callCode(`[[float(v) for v in row] for row in ${counts ? "_big_place" : "place"}(${JSON.stringify(list)}, 64)]`);
+      if (asked !== version) return;
+      for (const r of rows) while (r.length < 10) r.push(0);   // fewer than 10 words
+      const spread = rows[0].map((_, k) => rows.reduce((s, r) => s + r[k] ** 2, 0)), all = spread.reduce((a, b) => a + b);
+      kept = spread.map((_, k) => spread.slice(0, k + 1).reduce((a, b) => a + b) / all);
+      words = list; lab = list.map(own); X = rows;
+      // SVD may flip a whole column. Turn the biggest value up, so the map keeps its sides.
+      for (let k = 0; k < 10; k++) { const top = X.reduce((b, r) => Math.abs(r[k]) > Math.abs(b) + 1e-9 ? r[k] : b, 0); if (top < 0) X.forEach((r) => { r[k] *= -1; }); }
+      if (!words.includes(who)) who = words.includes("she") ? "she" : words[0];
+      [...$("sets").children].forEach((b, i) => { b.classList.toggle("on", i === set); b.setAttribute("aria-pressed", i === set); });
+      groups.forEach((g) => { g.button.classList.toggle("on", g.on); g.button.setAttribute("aria-pressed", g.on); });
+      $("groups").hidden = $("scorecard").hidden = !!SETS[set][1];
+      info(); draw();
+    } catch (e) { if (asked === version) $("say").textContent = e.message; }
+  }
+
+  const dist = (i, j, n) => { let s = 0; for (let k = 0; k < n; k++) s += (X[i][k] - X[j][k]) ** 2; return s; };
+  const nearest = (i, n, count) => words.map((_, j) => j).filter((j) => j !== i).sort((a, b) => dist(i, a, n) - dist(i, b, n)).slice(0, count);
+  const colour = (i) => lab[i] < 0 ? "#77756c" : groups[lab[i]].col;
+
+  function info() {
+    $("dl").textContent = `${d} number${d > 1 ? "s" : ""} per word`;
+    $("say").textContent = (d === 1 ? "One number: every word sits on one line, so different kinds of words overlap."
+      : d === 2 ? "Two numbers: a flat map. Many groups separate, but some still share the same spot."
+      : d === 3 ? "Three numbers: groups that overlapped on the flat map can move apart in depth. Drag to turn the map. Click a word to see why it is there."
+      : "A map has room for only three numbers at a time: choose which ones above. The lines and the scores use all of them.")
+      + ` ${d === 1 ? "This number keeps" : `These ${d} numbers keep`} ${Math.round(100 * kept[d - 1])}% of the differences between the shown words.`;
+    selects.forEach((s, i) => { s.value = axes[i]; s.hidden = i >= d; });
+    $("ends").tBodies[0].replaceChildren(...axes.slice(0, d).map((k) => {
+      const order = words.map((_, i) => i).sort((a, b) => X[a][k] - X[b][k]).map((i) => words[i]), row = el("tr");
+      row.append(el("td", `${k + 1} (${Math.round(100 * (kept[k] - (kept[k - 1] ?? 0)))}% of the differences)`), el("td", order.slice(0, 4).join(" ")), el("td", order.slice(-4).reverse().join(" ")));
+      return row;
+    }));
+    if (!SETS[set][1]) {
+      const g = $("chart"), known = words.map((_, i) => i).filter((i) => lab[i] >= 0);
+      g.replaceChildren();
+      for (let k = 1; k <= 10; k++) {
+        const s = known.filter((i) => lab[nearest(i, k, 1)[0]] === lab[i]).length / known.length, x = 8 + (k - 1) * 45;
+        mk(g, "rect", { x, y: 150 - 120 * s, width: 34, height: 120 * s, rx: 3, fill: k === d ? "#3d5afe" : "#c9c6bb" });
+        mk(g, "text", { x: x + 17, y: 143 - 120 * s, "text-anchor": "middle", fill: "#1d1d1b" }, Math.round(100 * s) + "%");
+        mk(g, "text", { x: x + 17, y: 170, "text-anchor": "middle", fill: "#6b6a64" }, k);
+      }
+      mk(g, "text", { x: 230, y: 187, "text-anchor": "middle", fill: "#6b6a64" }, "numbers per word");
+    }
+    const near = nearest(words.indexOf(who), d, 5);
+    $("nh").textContent = `Closest to “${who}”, with ${d} number${d > 1 ? "s" : ""} per word`;
+    $("near").replaceChildren(...near.map((j) => button(words[j], () => pick(words[j]))));
+    why(who, words[near[0]]);
+  }
+
+  // The neighbours that two words share, from the learner's M and P.
+  let whyVersion = 0;
+  async function why(a, b) {
+    const asked = version, mine = ++whyVersion;
+    let rows;
+    const row = (w) => counts ? `_rows(${JSON.stringify(w)})` : `(M[idx[${JSON.stringify(w)}]], P[idx[${JSON.stringify(w)}]])`;
+    try {
+      rows = await Level.callCode(`[[int(m[c]), int(n[c]), int(c)] for (m, p), (n, q) in [(${row(a)}, ${row(b)})] for c in np.argsort(-p * q, kind="stable")[:400] if p[c] * q[c] > 0 and min(m[c], n[c]) > 1]`);
+    } catch (e) { rows = []; }
+    if (asked !== version || mine !== whyVersion) return;
+    const box = $("why");
+    box.replaceChildren();
+    for (const [after, title] of [[false, `Seen before both “${a}” and “${b}”`], [true, `Seen after both “${a}” and “${b}”`]]) {
+      const list = rows.filter((r) => r[2] >= 1000 === after).slice(0, 5);
+      box.append(el("h3", title));
+      if (!list.length) { box.append(el("p", "No associated neighbour in common that occurs at least twice.")); continue; }
+      const t = el("table"), h = t.createTHead().insertRow(), body = t.createTBody();
+      for (const x of ["", a, b]) h.append(el("th", x));
+      for (const [na, nb, c] of list) { const r = body.insertRow(); for (const x of [after ? "… " + vocab[c - 1000] : vocab[c] + " …", na + "×", nb + "×"]) r.append(el("td", x)); }
+      box.append(t);
+    }
+  }
+
+  function draw() {
+    if (!X.length) return;
+    const mid = axes.map((k) => (Math.min(...X.map((r) => r[k])) + Math.max(...X.map((r) => r[k]))) / 2);
+    const R = Math.max(...X.map((r) => Math.hypot(...mid.map((m, i) => r[axes[i]] - m)))), sc = 315 / R;
+    svg.replaceChildren();
+    at = X.map((r) => {
+      const a = r[axes[0]] - mid[0], b = (r[axes[1]] - mid[1]) * s2, c = (r[axes[2]] - mid[2]) * s3, x = a * Math.cos(yaw) + c * Math.sin(yaw), z = -a * Math.sin(yaw) + c * Math.cos(yaw);
+      return { x: 430 + sc * 1.15 * x, y: 310 - .93 * sc * (b * Math.cos(pitch) - z * Math.sin(pitch)), z: (b * Math.sin(pitch) + z * Math.cos(pitch)) / R };
+    });
+    const line = s2 < .5, w = words.indexOf(who), near = nearest(w, d, 5);
+    if (line) mk(svg, "line", { x1: 40, x2: 820, y1: 310, y2: 310, stroke: "#e2e0d8" });
+    near.forEach((j) => mk(svg, "line", { x1: at[w].x, y1: at[w].y, x2: at[j].x, y2: at[j].y, stroke: "#3d5afe", "stroke-width": 1.5, opacity: .5 }));
+    const order = words.map((_, i) => i).sort((a, b) => at[a].z - at[b].z), fade = (i) => .62 + .38 * Math.max(0, Math.min(1, (at[i].z + .7) / 1.4));
+    order.forEach((i) => {
+      const c = mk(svg, "circle", { cx: at[i].x, cy: at[i].y, r: Math.max(3, 6 + 4 * at[i].z), fill: colour(i), opacity: fade(i) });
+      mk(c, "title", {}, words[i]);
+      if (i === w) { c.setAttribute("stroke", "#1d1d1b"); c.setAttribute("stroke-width", 3); }
+    });
+    // Labels, most important first. A label that finds no free spot is left out.
+    const boxes = [], first = [w, ...near, ...words.map((x, i) => extra.includes(x) ? i : -1).filter((i) => i >= 0)];
+    new Set([...first, ...order.reverse()]).forEach((i) => {
+      const L = words[i].length * 8.5 + 2, p = at[i];
+      const spots = line ? Array.from({ length: 36 }, (_, k) => [-L / 2, (k % 2 ? 1 : -1) * (20 + 16 * (k >> 1)) + 4])
+        : [[9, 5], [-L - 8, 5], [-L / 2, -11], [-L / 2, 21], [8, -9], [8, 18], [-L - 6, -9], [-L - 6, 18]];
+      const b = spots.map(([x, y]) => [p.x + x, p.y + y - 11, p.x + x + L, p.y + y + 3])
+        .find((b) => b[0] > 0 && b[2] < 860 && b[1] > 0 && b[3] < 620 && !boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]));
+      if (!b) return;
+      boxes.push(b);
+      if (line) mk(svg, "line", { x1: p.x, x2: p.x, y1: p.y, y2: b[1] > p.y ? b[1] : b[3], stroke: "#e2e0d8" });
+      mk(svg, "text", { x: b[0], y: b[1] + 11, fill: colour(i), opacity: line ? 1 : fade(i), "font-weight": i === w ? 700 : 400 }, words[i]);
+    });
+  }
+
+  function pick(word) { who = word; info(); draw(); }
+  function stop() { cancelAnimationFrame(raf); spinning = false; $("spin").textContent = "Spin"; }
+
+  // Unfold the line into a flat map, and the flat map into space, or back.
+  function animate() {
+    stop();
+    const from = [s2, s3, yaw, pitch], to = [+(d > 1), +(d > 2), d > 2 ? .6 : 0, d > 2 ? .35 : 0];
+    const go = (q) => { [s2, s3, yaw, pitch] = from.map((v, i) => v + (to[i] - v) * q); draw(); };
+    if (still) return go(1);
+    let t0;
+    const step = (now) => { t0 ??= now; const q = Math.min(1, (now - t0) / 900); go(1 - (1 - q) ** 3); if (q < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  }
+
+  $("spin").onclick = () => {
+    if (spinning) return stop();
+    if (d < 3) { d = 3; $("d").value = 3; info(); }
+    stop(); s2 = s3 = 1; pitch = pitch || .35; spinning = true; $("spin").textContent = "Stop";
+    let last;
+    const step = (now) => { if (!spinning) return; if (last) yaw += (now - last) / 3500; last = now; draw(); raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  };
+  svg.onpointerdown = (e) => { moved = false; if (d < 3) return; drag = [e.clientX, e.clientY]; svg.setPointerCapture(e.pointerId); };
+  svg.onpointermove = (e) => {
+    if (!drag || !moved && Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 4) return;
+    if (!moved) stop();
+    moved = true;
+    yaw += (e.clientX - drag[0]) / 170;
+    pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag[1]) / 170));
+    drag = [e.clientX, e.clientY];
+    draw();
+  };
+  svg.onpointerup = svg.onpointercancel = () => { drag = null; };
+  svg.onclick = (e) => {
+    if (moved) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()), q = at.map((a) => Math.hypot(a.x - p.x, a.y - p.y)), i = q.indexOf(Math.min(...q));
+    if (q[i] < 28) pick(words[i]);
+  };
+  $("d").oninput = (e) => { d = +e.target.value; if (d < 3 || Math.max(...axes) >= d) axes = [0, 1, 2]; info(); animate(); };
+  // Choose the numbers to draw. A number that is already shown changes places.
+  const selects = ["Left to right", "Up and down", "Depth"].map((name, i) => {
+    const s = el("select");
+    s.setAttribute("aria-label", name);
+    for (let k = 0; k < 10; k++) { const o = el("option", `${name}: number ${k + 1}`); o.value = k; s.append(o); }
+    s.onchange = () => {
+      const k = +s.value, j = axes.indexOf(k);
+      if (j >= 0) axes[j] = axes[i];
+      axes[i] = k;
+      if (Math.max(...axes.slice(0, d)) >= d) { d = Math.max(3, ...axes.map((x) => x + 1)); $("d").value = d; s2 = s3 = 1; }
+      info(); draw();
+    };
+    return s;
+  });
+  $("axes").append(...selects);
+  $("sets").append(...SETS.map(([name], i) => button(name, () => { set = i; refresh(); })));
+  $("add").onsubmit = (e) => {
+    e.preventDefault();
+    const w = $("add-word").value.trim();
+    if (!w) return;
+    const known = vocab.includes(w);
+    const n = counts?.get(w);
+    $("add-msg").classList.toggle("bad", !known);
+    $("add-msg").textContent = !known ? (counts ? `“${w}” is not among the ${vocab.length.toLocaleString("en")} words of this map. Capital letters matter.` : `“${w}” is not in the vocabulary of 1,000 words. Capital letters matter.`)
+      : n < 30 ? `“${w}” occurs only ${n} times, so its place is partly luck.` : "";
+    if (!known) return;
+    if (!extra.includes(w)) extra.push(w);
+    who = w; $("add-word").value = "";
+    refresh();
+  };
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-05/python-v2",
+    timeLimitMs: 30000,
+    packages: ["numpy"],
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => unlock(),
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

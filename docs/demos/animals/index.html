@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animals: from words to places · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<style>
+  .card { padding: 16px 18px; margin-bottom: 16px; }
+  .intro { max-width: 1400px; margin: 0 auto; padding: 20px 24px 0; }
+  .intro p { margin: 0 0 8px; max-width: 80ch; }
+  main { align-items: start; }
+  .ctl { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .ctl label { font-weight: 600; min-width: 8.5em; }
+  .ctl input { flex: 1 1 200px; accent-color: var(--accent); }
+  .say { min-height: 3em; margin: 8px 0 0; }
+  #map { display: block; width: 100%; font: 15px var(--mono); cursor: grab; touch-action: pan-y; }
+  #map text { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+  .legend i { display: inline-block; width: 16px; height: 3px; margin-right: 6px; vertical-align: middle; }
+  .note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: separate; border-spacing: 2px; font: 12px var(--mono); width: 100%; }
+  thead th { height: 68px; vertical-align: bottom; font-weight: 400; padding: 0; }
+  thead th span { writing-mode: vertical-rl; transform: rotate(180deg); }
+  tbody th { text-align: left; font-weight: 400; padding-right: 6px; }
+  td { height: 25px; min-width: 20px; padding: 0; border-radius: 3px; text-align: center; font-weight: 700; }
+  td.hid { outline: 2px solid var(--bad); outline-offset: -2px; color: var(--bad); }
+  td.hid.ok { outline-color: var(--ok); color: var(--ok); }
+  .gap { border-left: 5px solid transparent; background-clip: padding-box; }
+  #chart { display: block; width: 100%; font: 13px system-ui, sans-serif; }
+  .text-wrap { max-width: 1400px; margin: 0 auto; padding: 16px 24px 0; }
+  .text-wrap .card { margin: 0; }
+  .head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .head h2 { margin: 0; }
+  .head button, .head select { font-size: 13px; padding: 4px 12px; }
+  .head select { font-family: var(--mono); border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: inherit; }
+  .head button.on { border-color: var(--accent); background: #e8ecff; }
+  #text { max-height: 220px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.6 var(--mono); }
+  #same { font-size: 14px; color: var(--ok); font-weight: 600; }
+  #how { margin: 10px 0 0; }
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .steps button { font-size: 13px; padding: 4px 11px; }
+  .steps button.on { border-color: var(--accent); background: #e8ecff; font-weight: 600; }
+  #wsay { min-height: 6.3em; max-width: 95ch; margin: 0 0 10px; }
+  #wsay p { margin: 0 0 4px; }
+  #wt { table-layout: fixed; min-width: 1020px; }
+  #wt thead th { height: 62px; text-align: center; }
+  #wt th:first-child { width: 86px; }
+  #wt th.tot { width: 84px; font: 12px system-ui, sans-serif; color: var(--muted); }
+  #wt td { height: 27px; background: var(--wait-bg); }
+  #wt td.tot { background: none; font-size: 13px; }
+  #wt tr.pts td { height: 30px; font-size: 12px; }
+  #wt tr.pts th { font-weight: 700; }
+  #wt tr.off { opacity: .22; }
+  #wt td.both { outline: 2px solid var(--ok); outline-offset: -2px; }
+  #wl { display: block; width: 100%; font: 14px var(--mono); }
+  #wl g { transition: transform .3s; }
+  .nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+  .nav .next { margin-left: auto; }
+  #rounds { font-size: 14px; color: var(--muted); }
+  #text mark { background: #3d5afe; color: #fff; border-radius: 3px; padding: 0 2px; }
+  [hidden] { display: none !important; }
+  .result { font-weight: 600; margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <a href="../../">← LLM the Hard Way</a>
+  <h1>Animals: from words to places</h1>
+  <a href="../../gamified/05-word-vectors/">Level 05</a>
+  <a href="../../conventional/05-word-vectors/">Exercise 05</a>
+</header>
+<div class="intro">
+  <p>How can a program find out that an owl is more like a falcon than like a cow, just by reading? Go through the six steps below. Then do the same with <em>Friends</em>.</p>
+  <p>The text below is tiny and made up. Its 8 animals differ in three independent ways: they <strong>fly or run</strong>, <strong>hunt or eat plants</strong>, and are <strong>wild or tame</strong>.</p>
+  <p>One true pair per animal is left out of the text. Can the model still guess it? That depends on how many numbers describe each animal. Two animals get similar numbers when the same words follow them. How far apart they are in the text doesn't matter.</p>
+</div>
+<div class="text-wrap"><section class="card">
+  <div class="head"><h2>The whole text</h2><button id="shuffle">Shuffle the sentences</button><span id="same" role="status"></span></div>
+  <p id="text" tabindex="0" aria-label="The whole text"></p>
+  <p class="note" id="left"></p>
+</section></div>
+<div class="text-wrap"><section class="card">
+  <h2>From the text to a place on the map</h2>
+  <div class="steps" id="steps"></div>
+  <div id="wsay" aria-live="polite"></div>
+  <div class="nav"><button id="one">One round</button><button id="many" class="primary"></button><button id="sort">Sort by points</button><button id="again2">New random points</button><span id="rounds" role="status"></span>
+    <span class="next"><button id="third"></button> <button id="back">Back</button> <button id="next" class="primary">Next step</button></span></div>
+  <svg id="wl" viewBox="0 0 1000 146" role="img" aria-label="The animals on a line"></svg>
+  <div class="scroll"><table id="wt"></table></div>
+</section></div>
+<main style="padding-top:16px">
+  <div>
+  <section class="card">
+    <h2>Where the animals are</h2>
+    <div class="ctl"><label for="d" id="dl"></label><input type="range" id="d" min="1" max="7" value="1"></div>
+    <p class="say" id="say" aria-live="polite"></p>
+    <svg id="map" viewBox="0 0 700 500" role="img" aria-label="The eight animals placed by their vectors"></svg>
+    <p id="how" style="margin-bottom:8px"></p>
+    <div class="legend"><span><i style="background:#3d5afe"></i>fly / run</span><span><i style="background:#c2362b"></i>hunt / eat plants</span><span><i style="background:#1b8a4b"></i>wild / tame</span></div>
+    <p class="note">Each line joins two animals that differ in one property. Click an animal to see its numbers. With 3 numbers or more, drag to turn the map. The program never sees the three properties, only which word follows which.</p>
+  </section>
+  </div>
+  <div>
+    <section class="card">
+      <h2>What comes next?</h2>
+      <div class="scroll"><table id="t"></table></div>
+      <p class="note">Here we sorted the verbs and animals by property ourselves, so the table is easier to read. Darker means a higher score for “animal → next word”. An outlined cell is a true pair missing from the text. ✓ means it scores higher than every wrong word for that animal. The scores come from the same points used in reverse: an animal on the flying side gives a higher score to every verb with flying points, even one it was never seen with.</p>
+      <p class="result" id="res"></p>
+      <button id="again" style="margin-top:8px">Hide other pairs</button>
+      <p class="note">With some choices of hidden pairs, 3 numbers don't find all 8, or a coordinate blends two properties.</p>
+    </section>
+    <section class="card">
+      <h2>Missing pairs found, out of 8</h2>
+      <svg id="chart" viewBox="0 0 560 210" role="img" aria-label="Missing pairs found for each number of dimensions"></svg>
+      <p class="note">Bars: these hidden pairs. Dots: the average of 2,000 random choices.</p>
+    </section>
+  </div>
+</main>
+<div class="text-wrap" style="padding:0 24px 28px"><section class="card">
+  <h2>Now with real text</h2>
+  <p style="margin:0 0 10px;max-width:80ch">You have seen the whole method: count which words appear together, find the points, add them up. In Exercise 05 you build the same thing for 1.3 million tokens of <em>Friends</em>, and get your own map.</p>
+  <a class="go" href="../../gamified/05-word-vectors/#main">Build it in the browser (Level 05) →</a> &nbsp; <a href="../../conventional/05-word-vectors/">Build it on your own computer (Exercise 05) →</a>
+</section></div>
+<script>
+// 4, 3 and 2 verbs: the property with the most verbs becomes coordinate 1, and so on
+const F = [["flies glides soars flaps", "runs jumps trots gallops"], ["hunts stalks pounces", "nibbles munches grazes"], ["hides escapes", "obeys returns"]]
+  .map(p => ({ sides: p.map(s => s.split(" ")) }));
+const A = { owl: "000", falcon: "001", sparrow: "010", duck: "011", wolf: "100", dog: "101", deer: "110", cow: "111" };
+const AVG = [2.09, 3.4, 7.13, 5.15, 3.77, 2.52, 0], COL = ["#3d5afe", "#c2362b", "#1b8a4b"];
+const names = Object.keys(A), verbs = F.flatMap(f => f.sides.flat()), starts = new Set([0, 8, 14]);
+const truth = names.map(a => new Set(F.flatMap((f, k) => f.sides[A[a][k]])));
+let sentences = [], who = 0;
+let hidden = ["hides", "hunts", "nibbles", "glides", "escapes", "stalks", "runs", "returns"], M, d = 1;
+const $ = id => document.getElementById(id);
+
+// Eigenvectors of a small symmetric matrix (Jacobi). For G = C Cᵀ this gives the U and S² of the SVD of C.
+function eig(G) {
+  const n = G.length, a = G.map(r => [...r]), v = a.map((_, i) => a.map((_, j) => +(i === j)));
+  for (let s = 0; s < 60; s++) for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) {
+    if (Math.abs(a[p][q]) < 1e-15) continue;
+    const th = .5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]), c = Math.cos(th), z = Math.sin(th);
+    for (let k = 0; k < n; k++) { const x = a[k][p], y = a[k][q]; a[k][p] = c * x - z * y; a[k][q] = z * x + c * y; }
+    for (let k = 0; k < n; k++) { const x = a[p][k], y = a[q][k]; a[p][k] = c * x - z * y; a[q][k] = z * x + c * y; }
+    for (let k = 0; k < n; k++) { const x = v[k][p], y = v[k][q]; v[k][p] = c * x - z * y; v[k][q] = z * x + c * y; }
+  }
+  const o = a.map((_, i) => i).sort((i, j) => a[j][j] - a[i][i]);
+  return { U: v.map(r => o.map(i => r[i])), L: o.map(i => Math.max(0, a[i][i])) };
+}
+function mixUp() { for (let i = sentences.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [sentences[i], sentences[j]] = [sentences[j], sentences[i]]; } }
+function write() { sentences = names.flatMap((a, i) => [...truth[i]].filter(v => v !== hidden[i]).map(v => `the ${a} ${v} .`)); mixUp(); $("same").textContent = ""; }
+function build() {
+  // Count neighbouring words in the text itself
+  const tokens = sentences.join(" ").split(" "), pairs = new Map();
+  for (let i = 1; i < tokens.length; i++) { const p = tokens[i - 1] + " " + tokens[i]; pairs.set(p, (pairs.get(p) || 0) + 1); }
+  const N = names.map(a => verbs.map(v => pairs.get(a + " " + v) || 0));
+  const R = N.map(r => { const s = r.reduce((a, b) => a + b); return r.map(x => x / s); });
+  const mean = verbs.map((_, j) => R.reduce((a, r) => a + r[j], 0) / 8), C = R.map(r => r.map((x, j) => x - mean[j]));
+  const { U, L } = eig(C.map(r => C.map(q => r.reduce((a, x, j) => a + x * q[j], 0))));
+  for (let k = 0; k < 8; k++) if (U[0][k] > 0) U.forEach(r => r[k] *= -1);
+  const X = U.map(r => r.map((u, k) => u * Math.sqrt(L[k])));
+  const P = [1, 2, 3, 4, 5, 6, 7].map(d => names.map((_, i) => verbs.map((_, j) => { let s = mean[j]; for (let k = 0; k < d; k++) for (let m = 0; m < 8; m++) s += U[i][k] * U[m][k] * C[m][j]; return s; })));
+  const ok = P.map(p => p.map((r, i) => r[verbs.indexOf(hidden[i])] > Math.max(...r.filter((_, j) => !truth[i].has(verbs[j]))) + 1e-9));
+  const W = [0, 1, 2].map(k => verbs.map((_, j) => U.reduce((a, u, m) => a + u[k] * C[m][j], 0) / Math.sqrt(L[k])));
+  M = { X, P, ok, N, R, mean, C, W, score: ok.map(o => o.filter(Boolean).length) };
+}
+const NS = "http://www.w3.org/2000/svg";
+const mk = (p, tag, at, text) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; p.append(e); return e; };
+
+// Map: axes 2 and 3 grow in as the slider moves
+let yaw = 0, pitch = 0, s2 = 0, s3 = 0, drag = null, moved = false, at = [], raf;
+function draw() {
+  const svg = $("map"); svg.replaceChildren();
+  const pts = M.X.map(x => { const [a, b, c] = [x[0], x[1] * s2, x[2] * s3], X = a * Math.cos(yaw) + c * Math.sin(yaw), Z = -a * Math.sin(yaw) + c * Math.cos(yaw);
+    return { x: 350 + 820 * X, y: 255 - 820 * (b * Math.cos(pitch) - Z * Math.sin(pitch)), z: b * Math.sin(pitch) + Z * Math.cos(pitch) }; });
+  if (s2 < .5) mk(svg, "line", { x1: 40, x2: 660, y1: 250, y2: 250, stroke: "#e2e0d8" });
+  names.forEach((a, i) => names.forEach((b, j) => { if (j <= i) return; const diff = [0, 1, 2].filter(k => A[a][k] !== A[b][k]); if (diff.length !== 1) return;
+    mk(svg, "line", { x1: pts[i].x, y1: pts[i].y, x2: pts[j].x, y2: pts[j].y, stroke: COL[diff[0]], "stroke-width": 1.8, opacity: .15 + .4 * s2 }); }));
+  at = pts; const flat = [...pts.keys()].sort((i, j) => pts[i].x - pts[j].x);
+  [...pts.keys()].sort((i, j) => pts[i].z - pts[j].z).forEach(i => { const p = pts[i], r = 7 + 12 * p.z * s3, n = flat.indexOf(i), lift = (1 - s2) * (n % 2 ? 1 : -1) * (24 + 20 * (n % 4 > 1));
+    mk(svg, "circle", { cx: p.x, cy: p.y, r: i === who ? r + 2 : r, fill: i === who ? "#3d5afe" : "#1d1d1b" });
+    if (Math.abs(lift) > 14) mk(svg, "line", { x1: p.x, x2: p.x, y1: p.y, y2: p.y + lift * .75, stroke: "#c9c6bb" });
+    mk(svg, "text", { x: p.x, y: p.y + (s2 < .5 ? lift + 5 : -13), "text-anchor": "middle", fill: "#1d1d1b", "font-weight": i === who ? 700 : 400 }, names[i]); });
+}
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches || location.hash.includes("still");
+function animate() {
+  cancelAnimationFrame(raf); const f = { s2, s3, yaw, pitch }, g = { s2: +(d > 1), s3: +(d > 2), yaw: d > 2 ? .55 : 0, pitch: d > 2 ? .4 : 0 }; let t0;
+  const set = q => { s2 = f.s2 + (g.s2 - f.s2) * q; s3 = f.s3 + (g.s3 - f.s3) * q; yaw = f.yaw + (g.yaw - f.yaw) * q; pitch = f.pitch + (g.pitch - f.pitch) * q; draw(); };
+  if (still) return set(1);
+  const step = now => { t0 ??= now; const q = Math.min(1, (now - t0) / 900); set(1 - (1 - q) ** 3); if (q < 1) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step);
+}
+$("map").onpointerdown = e => { moved = false; if (d < 3) return; cancelAnimationFrame(raf); drag = [e.clientX, e.clientY]; $("map").setPointerCapture(e.pointerId); };
+$("map").onpointermove = e => { if (!drag || !moved && Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) < 4) return; moved = true; yaw += (e.clientX - drag[0]) / 150; pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - drag[1]) / 150)); drag = [e.clientX, e.clientY]; draw(); };
+$("map").onpointerup = $("map").onpointercancel = () => drag = null;
+
+$("map").onclick = e => { if (moved) return; const p = new DOMPoint(e.clientX, e.clientY).matrixTransform($("map").getScreenCTM().inverse());
+  const near = at.map(q => Math.hypot(q.x - p.x, Math.min(Math.abs(q.y - p.y), Math.abs(q.y - 17 - p.y)))), i = near.indexOf(Math.min(...near)); if (near[i] < 30) { who = i; how(); draw(); } };
+
+const sign = (x, n = 1) => { const s = Math.abs(x).toFixed(n); return +s === 0 ? s : (x < 0 ? "−" : "+") + s; };
+function how() {
+  const list = [0, 1, 2].slice(0, d).map(k => sign(80 * M.X[who][k])).join(", ");
+  $("how").textContent = `“${names[who]}” is at ${list}. ` + (d > 1 ? "Each number is the total of its verbs' points" : "This number is the total of its verbs' points") + ", as in the steps above." + (d > 3 ? " The first three of its numbers are shown." : "");
+}
+
+// Walkthrough: one tick table that turns into coordinates
+let step = 0, w = null, axisNow = 0, found = [], rounds = 0, timer = 0;
+const STEPS = ["1. Read", "2. Tick", "3. Try it by hand", "4. Let the program find the points", "5. Second and third number", "6. Put it on the map"];
+const total = i => verbs.reduce((s, _, j) => s + M.N[i][j] * w[j], 0);
+const places = () => { const t = names.map((_, i) => total(i)), m = t.reduce((a, b) => a + b) / 8; return t.map(x => x - m); };
+const unit = (v, n = 1) => { const l = Math.hypot(...v) || 1; return v.map(x => x * n / l); };
+const fresh = s => found.reduce((v, u) => { const dot = v.reduce((a, x, i) => a + x * u[i], 0); return v.map((x, i) => x - dot * u[i]); }, s);
+// One round: animals take the total of their verbs' points, verbs take the total of their animals' places
+function round() { const s = fresh(places()), next = unit(verbs.map((_, j) => names.reduce((a, _, i) => a + M.N[i][j] * s[i], 0)), 10), change = Math.max(...next.map((x, j) => Math.abs(x - w[j]))); w = next; rounds++; return change; }
+function startPoints() {
+  clearInterval(timer); timer = 0; rounds = 0; sorted = settled = false; w = unit(verbs.map(() => Math.random() - .5), 10);
+  if (fresh(places()).reduce((a, x, i) => a + x * M.X[i][axisNow], 0) < 0) w = w.map(x => -x); // same left and right as the map
+}
+function goAxis(k) { axisNow = k; found = [0, 1, 2].slice(0, k).map(q => unit(M.X.map(r => r[q]))); startPoints(); }
+function goStep(s) {
+  step = s; sorted = settled = false; clearInterval(timer); timer = 0; found = []; axisNow = 0;
+  if (s < 2) w = null; else if (s === 2) w = verbs.map((_, j) => j < 4 ? -1 : j < 8 ? 1 : 0); else if (s === 3) goAxis(0); else if (s === 4) goAxis(1); else w = null;
+  walk(); showText();
+}
+// The table shows verbs and animals in the order of the text, until the student sorts them by points
+let sorted = false, settled = false;
+function orders() {
+  const by = (n, key) => [...Array(n).keys()].sort((a, b) => key(a) - key(b));
+  if (sorted && w) { const p = places(); return [by(8, i => p[i]), by(verbs.length, j => w[j])]; }
+  const words = sentences.join(" ").split(" ");
+  return [by(8, i => words.indexOf(names[i])), by(verbs.length, j => words.indexOf(verbs[j]))];
+}
+// Redraw the table and let every cell slide from its old place to its new one
+function slide() {
+  const spots = () => new Map([...$("wt").querySelectorAll("[data-k]")].map(e => [e.dataset.k, e])), old = new Map([...spots()].map(([k, e]) => [k, e.getBoundingClientRect()]));
+  walk(); if (still) return;
+  spots().forEach((e, k) => { const a = old.get(k), b = e.getBoundingClientRect(); if (a) e.animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px)` }, { transform: "none" }], { duration: 1100, easing: "ease-in-out" }); });
+}
+function walk() {
+  [...$("steps").children].forEach((b, i) => { b.classList.toggle("on", i === step); b.setAttribute("aria-current", i === step ? "step" : "false"); });
+  const share = (a, b) => verbs.filter((_, j) => M.N[a][j] && M.N[b][j]).length, ord = ["first", "second", "third"][axisNow];
+  const say = [
+    ["Look for the word “owl” in the text above. The word right after it is all we need.", `The table lists the words in the order they come up in the text. Put a tick for each word that follows “owl”. It gets ${M.N[0].reduce((a, b) => a + b)} ticks.`],
+    ["Do the same for every animal. This table is everything the model knows. The words of the text are gone, only “who was seen with what” is left.", `Rows with many ticks in the same columns are similar: “owl” and “falcon” share ${share(0, 1)} verbs, “owl” and “cow” share ${share(0, 7)}. Similar animals should end up close together on the map.`],
+    ["To put an animal on a line, we need one number for it. Here is a simple way: give each verb some points, then add up the points of the verbs the animal has ticks for.", "Let's try our own points: −1 for flying verbs, +1 for running verbs, 0 for the rest. The flyers land on the left and the runners on the right. This is only to see how points work. We can do it because we know what the verbs mean. The program never gets these points."],
+    ["Now without our help. The program doesn't know what “flying” means. All it has is the table of ticks. So it starts with random points and repeats two moves:", "① Each animal moves to the total of its verbs' points. ② Each verb gets new points: the total of the places of its animals. Animals that share verbs pull each other together. After each round all points are scaled back, so they don't keep growing. When they settle, sort the table: the program's own points put the flying and the running verbs together."],
+    [`Play the same game again, with one extra rule: the ${ord} number must not repeat what the earlier ones already say. So it has to find another difference between the animals.`, "Sort the table again and look at which verbs end up at the two ends. We never told the program about food, or about wild and tame."],
+    ["Now every animal has three numbers, one from each game. They are its coordinates: left or right, up or down, near or far.", "Move the slider under “Where the animals are” to see them placed on a line, then on a flat map, then in space. Programs use a method called SVD, which gives the same answer without playing rounds."]][step];
+  $("wsay").replaceChildren(...say.map(x => { const p = document.createElement("p"); p.textContent = x; return p; }));
+  const t = $("wt"); t.replaceChildren(); const cell = (r, x, cls, tag = "td") => { const c = document.createElement(tag); if (x != null) c.textContent = x; if (cls) c.className = cls; r.append(c); return c; };
+  const tint = p => `rgba(${p < 0 ? "61,90,254" : "224,112,26"},${Math.min(.75, Math.abs(p) / Math.max(...w.map(Math.abs)) * .75).toFixed(2)})`;
+  const head = t.createTHead().insertRow(), body = t.createTBody(), last = step === 5; cell(head, "", "", "th");
+  if (last) { [1, 2, 3].forEach(k => cell(head, `Number ${k}`, "tot", "th")); names.forEach((a, i) => { const r = body.insertRow(); cell(r, a, "", "th"); [0, 1, 2].forEach(k => cell(r, sign(80 * M.X[i][k]), "tot")); }); t.style.minWidth = "0"; t.style.maxWidth = "420px"; }
+  else {
+    t.style.minWidth = t.style.maxWidth = "";
+    const [rowsInOrder, columns] = orders();
+    columns.forEach(j => { const s = document.createElement("span"), c = cell(head, null, "", "th"); s.textContent = verbs[j]; c.append(s); c.dataset.k = `v${j}`; });
+    if (w) { cell(head, "Total, middle moved to 0", "tot", "th");
+      const r = body.insertRow(); r.className = "pts"; cell(r, "points", "", "th"); columns.forEach(j => { const c = cell(r, sign(w[j], step === 2 ? 0 : 1)); c.style.background = tint(w[j]); c.dataset.k = `p${j}`; }); }
+    const pl = w && places();
+    rowsInOrder.forEach(i => { const a = names[i], r = body.insertRow(); if (step === 0 && i) r.className = "off"; cell(r, a, "", "th").dataset.k = `a${i}`;
+      columns.forEach(j => { const on = M.N[i][j] && (step || !i), c = cell(r, on ? "✓" : ""); c.dataset.k = `${i}-${j}`; if (on && w) c.style.background = tint(w[j]); if (step === 1 && i < 2 && M.N[0][j] && M.N[1][j]) c.classList.add("both"); });
+      if (w) { const c = cell(r, sign(pl[i]), "tot"); c.dataset.k = `t${i}`; } });
+  }
+  $("wl").toggleAttribute("hidden", !w); if (w) line();
+  const game = step === 3 || step === 4; ["one", "many", "again2", "sort"].forEach(id => $(id).hidden = !game); $("sort").disabled = !settled; $("sort").textContent = sorted ? "Back to text order" : "Sort by points"; $("third").hidden = step !== 4; $("third").textContent = axisNow === 1 ? "Go to the third number" : "Back to the second number";
+  $("many").textContent = timer ? "Stop" : "Run until it settles"; $("back").disabled = step === 0; $("next").hidden = last;
+  if (!game) $("rounds").textContent = ""; else if (!rounds) $("rounds").textContent = "Random points, no rounds yet";
+}
+function line() {
+  const pl = places(), svg = $("wl"), span = Math.max(4, ...pl.map(Math.abs)) * 1.12, X = x => 500 + x / span * 460;
+  if (!svg.childNodes.length) { mk(svg, "line", { x1: 20, x2: 980, y1: 70, y2: 70, stroke: "#c9c6bb" }); mk(svg, "line", { x1: 500, x2: 500, y1: 62, y2: 78, stroke: "#c9c6bb" });
+    names.forEach(a => { const g = mk(svg, "g", {}); mk(g, "line", { stroke: "#c9c6bb" }); mk(g, "circle", { cy: 70, r: 6, fill: "#1d1d1b" }); mk(g, "text", { "text-anchor": "middle", fill: "#1d1d1b" }, a); }); }
+  const used = [], order = names.map((_, i) => i).sort((a, b) => pl[a] - pl[b]), gs = svg.querySelectorAll("g");
+  order.forEach(i => { const x = X(pl[i]), L = names[i].length * 4.6 + 4, y = [50, 102, 32, 120, 14, 138].find(y => !used.some(u => u[1] === y && Math.abs(u[0] - x) < L + u[2])) ?? 138; used.push([x, y, L]);
+    gs[i].style.transform = `translateX(${x}px)`; const l = gs[i].querySelector("line"); l.setAttribute("y1", 70); l.setAttribute("y2", y < 70 ? y + 3 : y - 11); gs[i].querySelector("text").setAttribute("y", y); });
+}
+function play(once) {
+  const c = round(), done = c < .01 || rounds >= 200; if (once || done) { clearInterval(timer); timer = 0; }
+  settled = done; walk(); $("rounds").textContent = done ? `Settled after ${rounds} rounds.` + " Now sort the table by points." : `Round ${rounds}`;
+}
+STEPS.forEach((s, i) => { const b = document.createElement("button"); b.textContent = s; b.onclick = () => goStep(i); $("steps").append(b); });
+$("one").onclick = () => { clearInterval(timer); timer = 0; play(true); };
+$("many").onclick = () => { if (timer) { clearInterval(timer); timer = 0; walk(); } else timer = setInterval(play, 330); };
+$("sort").onclick = () => { sorted = !sorted; slide(); };
+$("again2").onclick = () => { startPoints(); walk(); };
+$("third").onclick = () => { goAxis(axisNow === 1 ? 2 : 1); walk(); };
+$("back").onclick = () => goStep(step - 1); $("next").onclick = () => goStep(step + 1);
+
+function showText() { $("text").replaceChildren(...sentences.flatMap(s => { if (step || !s.startsWith("the owl ")) return [s + " "]; const [, a, v] = s.split(" "), m = document.createElement("mark"); m.textContent = `${a} ${v}`; return ["the ", m, " . "]; })); $("text").scrollTop = 0;
+  $("left").textContent = `${sentences.length} sentences, each written once. Never in the text, though true: ${names.map((a, i) => a + " " + hidden[i]).join(", ")}.`; }
+$("shuffle").onclick = () => { const old = M.X; mixUp();
+  build(); show(); how(); showText(); walk(); draw();
+  const same = M.X.every((r, i) => r.every((x, k) => Math.abs(x - old[i][k]) < 1e-9));
+  $("same").textContent = same ? "New order, same pairs: no animal moved" : "The map changed"; };
+
+const SAY = ["One number: the animals share a single line. Different kinds of animal have to sit next to each other.",
+  "Two numbers: a flat map. There is room for two properties, but the third is squashed.",
+  "Three numbers: one for each property. The animals open into the 8 corners of a box, and hidden pairs can be worked out from animals that share a property.",
+  "More numbers than the text needs. The map shows only the first three. The extra ones start to store which pairs happened to be missing."];
+function show() {
+  $("dl").textContent = `${d} number${d > 1 ? "s" : ""} per word`; $("say").textContent = d === 7 ? "Seven numbers store the counts exactly, gaps included. The model has memorised the text, so every hidden pair is back to 0." : SAY[Math.min(d, 4) - 1];
+  const t = $("t"), P = M.P[d - 1], ok = M.ok[d - 1]; t.replaceChildren();
+  const h = t.createTHead().insertRow(); h.append(document.createElement("th"));
+  verbs.forEach((v, j) => { const th = document.createElement("th"), s = document.createElement("span"); s.textContent = v; if (starts.has(j)) th.className = "gap"; th.append(s); h.append(th); });
+  const body = t.createTBody();
+  names.forEach((a, i) => { const r = body.insertRow(), th = document.createElement("th"); th.textContent = a; r.append(th);
+    verbs.forEach((v, j) => { const c = r.insertCell(), p = Math.max(0, P[i][j]); c.style.backgroundColor = `rgba(61,90,254,${Math.min(1, .04 + p * 4.5).toFixed(3)})`; c.title = `${a} → ${v}: ${(100 * p).toFixed(1)}%`;
+      if (starts.has(j)) c.classList.add("gap"); if (hidden[i] === v) { c.classList.add("hid"); c.style.backgroundColor = `rgba(61,90,254,${Math.min(.35, p * 4.5).toFixed(3)})`; if (ok[i]) c.classList.add("ok"); c.textContent = ok[i] ? "✓" : "✗"; } }); });
+  $("res").textContent = `${M.score[d - 1]} of 8 missing pairs found`;
+  const g = $("chart"); g.replaceChildren();
+  M.score.forEach((s, k) => { const x = 20 + k * 76, y = v => 165 - v * 16;
+    mk(g, "rect", { x, y: y(s), width: 48, height: Math.max(1, s * 16), rx: 3, fill: k === d - 1 ? "#3d5afe" : "#c9c6bb" });
+    mk(g, "text", { x: x + 24, y: y(Math.max(s, AVG[k])) - 9, "text-anchor": "middle", fill: "#1d1d1b" }, s);
+    mk(g, "circle", { cx: x + 24, cy: y(AVG[k]), r: 4.5, fill: "#1d1d1b", stroke: "#fff", "stroke-width": 2 });
+    mk(g, "text", { x: x + 24, y: 184, "text-anchor": "middle", fill: "#6b6a64" }, k + 1); });
+  mk(g, "text", { x: 272, y: 204, "text-anchor": "middle", fill: "#6b6a64" }, "numbers per word");
+}
+$("d").oninput = e => { d = +e.target.value; show(); how(); animate(); };
+$("again").onclick = () => { hidden = truth.map(s => [...s][Math.floor(Math.random() * 9)]); write(); build(); show(); how(); goStep(step); draw(); };
+const h = location.hash.match(/d=(\d)/); if (h) { d = +h[1]; $("d").value = d; }
+write(); build(); show(); how(); goStep(+(location.hash.match(/step=(\d)/) || [0, 0])[1]); if (still) animate(); else draw(), d > 1 && animate();
+</script>
+</body>
+</html>

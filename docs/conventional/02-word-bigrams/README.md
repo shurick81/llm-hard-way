@@ -113,3 +113,6 @@ Your generated text should now be made of real words, with speaker names,
 colons and stage directions in roughly the right places. Short stretches of
 it may almost make sense, but whole sentences still won't: the model only
 ever looks one token back.
+
+In [Exercise 03](../03-ask-the-model/) you use this model the way people use
+an LLM: ask it for the next token, and control how it chooses.

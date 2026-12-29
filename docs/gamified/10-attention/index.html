@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 10: Attention · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  .demo-more { margin: 10px 0 0; }
+  .demo-more a { color: var(--accent); }
+  #demo-stage { min-height: 200px; }
+  .next-title { margin: 14px 0 6px; color: var(--muted); font-size: 14px; }
+
+  /* A line of tokens, shaded by how much the chosen one looks at them */
+  .toks { display: flex; flex-wrap: wrap; gap: 5px; }
+  .toks > * { min-width: 3.6em; padding: 6px 8px 4px; border: 2px solid transparent; border-radius: 7px; background: var(--wait-bg); text-align: center; font: 15px var(--mono); color: inherit; white-space: pre; }
+  .toks small { display: block; min-height: 1.4em; font: 12px/1.4 system-ui, sans-serif; }
+  .toks .me { border-color: var(--ink); }
+  .toks .locked { color: #a5a39b; }
+  .guess { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; }
+  .guess > :nth-child(odd) { font: 14px var(--mono); text-align: right; white-space: pre; }
+  .guess > div { display: flex; align-items: center; gap: 8px; }
+  .guess i { height: 18px; min-width: 2px; border-radius: 4px; background: var(--accent); }
+
+  textarea#code { min-height: 1090px; }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief details pre { margin: 8px 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; }
+  .brief ul, .brief ol { margin: 0 0 8px; padding-left: 22px; }
+  .brief li { margin-bottom: 4px; }
+  .model-card { padding: 12px 18px; margin-bottom: 16px; }
+  .model-card summary { cursor: pointer; }
+  .model-card pre { margin-top: 12px; border-radius: 8px; max-height: 520px; }
+  .sizes { padding: 16px 18px; margin-top: 16px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes a, .play-card a { color: var(--accent); }
+  .sizes p, .play-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+
+  /* The "Where does it look?" panel */
+  .play-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .play-card { padding: 16px 18px; }
+  .play-card.locked .play-body { display: none; }
+  .play-card:not(.locked) .play-locked { display: none; }
+  .play-locked { margin: 0; color: var(--muted); }
+  .play-card .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .play-card .row button.on { border-color: var(--accent); background: #e8ecff; font-weight: 600; }
+  .play-card label { font-weight: 600; }
+  #play-text { display: block; width: 100%; margin: 6px 0 12px; padding: 8px 10px; font: 14px/1.5 var(--mono); border: 1px solid var(--line); border-radius: 7px; resize: vertical; }
+  .play-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 28px; margin-top: 16px; }
+  @media (max-width: 900px) { .play-grid { grid-template-columns: minmax(0, 1fr); } }
+  .play-card h3 { font-size: 14px; margin: 0 0 8px; }
+  #play-say { min-height: 1.5em; }
+  #play-say.bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 10: Attention</h1>
+  <a href="../../conventional/10-attention/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <div id="demo-stage"></div>
+    <p class="demo-more"><strong>Start here:</strong> <a href="../../demos/attention/">see how a model chooses where to look, in six short steps →</a> No code needed. Then come back and repair the real thing.</p>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>What comes after <code>you</code>? After <em>What are you</em>, probably <em>doing</em>. After <em>Thank you</em>, the sentence probably ends. To guess well, <code>you</code> must collect information from earlier words, and which word matters is different every time.</p>
+      <p>Level 09's model always mixed the same 8 places in the same way. Here every token <strong>chooses where to look</strong>, up to 64 tokens back. That is <strong>attention</strong>, the idea that large language models are built on.</p>
+      <ol>
+        <li><strong>Start.</strong> Give every token its vector, and add a vector for its position.</li>
+        <li><strong>Look.</strong> Work out how much each token looks at each other token.</li>
+        <li><strong>No looking ahead.</strong> Lock the later tokens: the next one is the answer.</li>
+        <li><strong>Mix.</strong> Collect what those tokens hand over.</li>
+        <li><strong>Predict.</strong> Let every token work on what it has collected, then guess the next token.</li>
+      </ol>
+      <p>The program has these five steps in this order, and <strong>each has one bug</strong>. The checks tell you where to look, so work from top to bottom. You don't need to follow every line of the code.</p>
+      <details>
+        <summary>Step 1: why add positions?</summary>
+        <p>Attention compares tokens with each other, but nothing in that says <strong>where</strong> they stand. Without positions, <em>What are you</em> and <em>are What you</em> would give exactly the same guess. So there is a second table with one vector for each place: first, second, third …</p>
+      </details>
+      <details>
+        <summary>Step 2: how does a token choose?</summary>
+        <p>Every token makes three short vectors from its own numbers:</p>
+        <ul>
+          <li>a <strong>query</strong> <code>q</code>: what am I looking for?</li>
+          <li>a <strong>key</strong> <code>k</code>: what do I have to offer?</li>
+          <li>a <strong>value</strong> <code>v</code>: what do I hand over if you look at me?</li>
+        </ul>
+        <p>Here is <code>you</code> with small, made-up numbers. Its query is <code>[0, 1.5]</code>:</p>
+        <pre>token  key         score            share  value
+Hey    [2, 0]      0 + 0    = 0     0.04    10
+how    [0, 2]      0 + 3    = 3     0.87    50
+you    [0.5, 0.5]  0 + 0.75 = 0.75  0.09    20
+
+takes home  0.04×10 + 0.87×50 + 0.09×20 = about 46</pre>
+        <p>The score is query times key, added up. Softmax turns the scores into shares that add up to 1. <code>you</code> looks mostly at <code>how</code>, so it takes home something close to 50. <a href="../../demos/attention/#step3">Try other queries →</a></p>
+      </details>
+      <details>
+        <summary>Step 2: why divide by the square root of 32?</summary>
+        <p>A score adds up 32 products, so it can get big. Softmax then gives almost everything to one token. Dividing keeps the shares softer. The model was trained this way, so the program must do the same.</p>
+      </details>
+      <details>
+        <summary>Step 2: what are the four heads?</summary>
+        <p>The 128 numbers of a token are split into 4 groups of 32, and each group looks on its own. So a token can look at several places at once, for different reasons.</p>
+      </details>
+      <details>
+        <summary>Step 3: why lock the later tokens?</summary>
+        <p>Every token guesses the one after it, all at the same time. If a token could look ahead, the answer would be right there, and training would teach it to copy, not to predict.</p>
+        <p>The lock is put on the <strong>scores</strong>, before softmax. Softmax takes <code>e</code> to the power of each score. For which score does that give exactly 0?</p>
+      </details>
+      <details>
+        <summary>Step 5: what does feed_forward do?</summary>
+        <p>In attention, tokens collect from each other. In <code>feed_forward</code>, every token works by itself on what it now has. It is the hidden layer of Level 09, with a simpler bend: negative numbers become 0.</p>
+        <p>Both steps <strong>add</strong> to the token's numbers, so it doesn't forget what it was. Together they are one <strong>block</strong> of a <strong>transformer</strong>, the T in GPT.</p>
+      </details>
+      <p><strong>You don't train this model.</strong> We did, for about 5 minutes with PyTorch, with the loop of Level 09. You get its 461,952 weights, and repair the program that uses them. When all five checks are green, <strong>you can click any word of any text and see where it looks.</strong></p>
+      <p class="credit">One run takes a few seconds. Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <details class="card model-card">
+      <summary><strong>🔒 Given: the weights and the tokens.</strong> This has already run. Open to see how it works.</summary>
+      <pre id="model-code"></pre>
+    </details>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python, the weights and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! You repaired one block of a transformer. <a href="#looking">Now see where it looks ↓</a> Stack four of these blocks and you have a GPT: <a href="../11-tiny-gpt/">Level 11: Tiny GPT</a>.</div>
+    </div>
+
+    <div class="card output">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>Does choosing help?</h2>
+      <table>
+        <thead><tr><th>Bits per character, lower is better</th><th>10,000 characters</th><th>Whole test text</th></tr></thead>
+        <tbody>
+          <tr><td>Counting, 2 tokens (Level 04)</td><td>1.787</td><td>1.805</td></tr>
+          <tr><td>Window of 8 (Level 09)</td><td>1.756</td><td>1.719</td></tr>
+          <tr class="ours"><td>Attention, 64 tokens</td><td>1.638</td><td>1.619</td></tr>
+          <tr><td><a href="../11-tiny-gpt/">Tiny GPT, Level 11</a></td><td>1.569</td><td>1.549</td></tr>
+        </tbody>
+      </table>
+      <p>It also needs fewer weights than Level 09: 461,952 instead of 846,464. The window had separate weights for each of its 8 places. Attention uses the same ones everywhere.</p>
+    </div>
+
+    <div class="card sizes">
+      <h2>How much context is useful?</h2>
+      <table>
+        <thead><tr><th>Tokens it can see</th><th>Bits per character</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>2.050</td></tr><tr><td>2</td><td>1.823</td></tr><tr><td>4</td><td>1.721</td></tr><tr><td>8</td><td>1.679</td></tr><tr><td>16</td><td>1.659</td></tr><tr><td>32</td><td>1.644</td></tr><tr class="ours"><td>64</td><td>1.634</td></tr>
+        </tbody>
+      </table>
+      <p>In Level 04, counting got worse after 2 tokens. This model improves all the way to 64. (Here every token sees exactly that many tokens, if there are that many, so the last number isn't quite 1.638.)</p>
+    </div>
+  </section>
+</main>
+
+<div class="play-wrap" id="looking">
+  <section class="card play-card locked" id="play-card">
+    <h2>Where does it look?</h2>
+    <p class="play-locked">🔒 Pass all five checks to unlock this panel. It runs your own look, forward and generate.</p>
+    <div class="play-body">
+      <label for="play-text">Your text</label>
+      <textarea id="play-text" rows="3" maxlength="600" spellcheck="false" autocapitalize="off" autocomplete="off">Joey: Hey, how you</textarea>
+      <div class="row"><button class="primary" id="write">Write 20 tokens</button><button id="play-reset">Start again</button><span id="play-say" role="status"></span></div>
+      <div class="play-grid">
+        <div>
+          <h3>Click a token to see where it looks</h3>
+          <div class="row" id="heads"></div>
+          <div class="toks" id="toks"></div>
+          <p class="note" id="look-say" role="status"></p>
+        </div>
+        <div>
+          <h3>What comes next? Click one to add it</h3>
+          <div class="guess" id="guess"></div>
+        </div>
+      </div>
+      <p class="note"><strong>Try this:</strong> change one early word, and watch the guess change. Or type <code>What are you</code>, then <code>are What you</code>.</p>
+      <p class="note">A dot is a space, and ↵ is a line break. Nobody told the heads what to look for, and not every pattern has a neat explanation.</p>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="model"># Given: runs once, before your program.
+import json, re
+import numpy as np
+
+# The weights, trained by us: a dictionary of tables, by name.
+#   W["tokens"]      2000 x 128   the vector of every token
+#   W["positions"]     64 x 128   a vector for every position
+#   W["q"], W["k"], W["v"], W["mix"]   128 x 128   attention
+#   W["up"], W["down"]                 128 x 512 and 512 x 128   feed forward
+# The last six also have a row of numbers to add, such as W["q.add"].
+W = {name: table.astype(np.float32) for name, table in np.load("attention.npz").items()}
+HEADS, CONTEXT = 4, 64
+
+# The tokens of Level 08: 94 characters, then 1,906 joins.
+with open("tokens.json") as f:
+    saved = json.load(f)
+vocab = list(saved["chars"]) + [a + b for a, b in saved["merges"]]
+token_id = {token: i for i, token in enumerate(vocab)}
+rank = {tuple(pair): i for i, pair in enumerate(saved["merges"])}
+
+# Text -> token IDs. Start with characters and keep joining the best pair.
+def encode(text):
+    ids = []
+    for piece in re.findall(r" ?\w+| ?[^\w\s]+|\s", text):
+        parts = list(piece)
+        while len(parts) > 1:
+            pairs = list(zip(parts, parts[1:]))
+            best = min(pairs, key=lambda pair: rank.get(pair, len(vocab)))
+            if best not in rank:
+                break
+            i = pairs.index(best)
+            parts[i:i + 2] = [best[0] + best[1]]
+        ids += [token_id[p] for p in parts if p in token_id]   # skip unknown characters
+    return ids
+
+# Token IDs -> text.
+def decode(ids):
+    return "".join(vocab[i] for i in ids)
+
+# Any numbers -> probabilities that add up to 1.
+def softmax(x):
+    e = np.exp(x - x.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+</script>
+
+<script type="text/plain" id="starter"># Level 10: Attention
+# Given: W, HEADS, CONTEXT, vocab, encode, decode and softmax.
+# Below, T is the number of tokens. x has one row of 128 numbers per token.
+import numpy as np
+
+# Multiply by a table of weights, then add a row of weights.
+def linear(x, name):
+    return x @ W[name] + W[name + ".add"]
+
+# Split the 128 numbers of every token into 4 heads with 32 each.
+def heads(x):
+    return x.reshape(len(x), HEADS, -1).transpose(1, 0, 2)
+
+# 1. Start. Every token's vector plus the vector of its position.
+def vectors(ids):
+    return W["tokens"][ids]
+
+# 2. Look. look(x)[h, a, b] is how much token a looks at token b in
+#    head h. The scores are divided by the square root of 32.
+# 3. No looking ahead: every later token must get a share of 0.
+def look(x):
+    T = len(x)
+    q = heads(linear(x, "q"))   # what each token looks for
+    k = heads(linear(x, "k"))   # what each token offers
+    scores = q @ k.transpose(0, 2, 1)
+    later = np.triu(np.ones((T, T), dtype=bool), 1)
+    scores[:, later] = 0
+    return softmax(scores)
+
+# 4. Mix. Every token takes in the values of the tokens it looks at.
+def attention(x):
+    v = heads(linear(x, "k"))   # what each token hands over
+    mixed = look(x) @ v
+    mixed = mixed.transpose(1, 0, 2).reshape(len(x), -1)   # join the heads
+    return linear(mixed, "mix")
+
+# Every token by itself, like the hidden layer of Level 09,
+# but with max(0, ...) as the bend.
+def feed_forward(x):
+    return linear(np.maximum(0, linear(x, "up")), "down")
+
+# 5. Predict. First look, then think. Each step adds to x.
+#    One row per token: the probability of each next token.
+def forward(ids):
+    x = vectors(ids)
+    x = x + attention(x)
+    return softmax(x @ W["tokens"].T)
+</script>
+
+<script type="text/plain" id="output-code">def show(numbers):
+    return " ".join(f"{v:.3f}" for v in numbers)
+
+ids = encode("Joey: Hey, how you")
+print("tokens:", [vocab[i] for i in ids])
+print("start, last token:", show(vectors(ids)[-1, :3]))
+
+# The next steps get the right start, even if vectors is still wrong.
+x = W["tokens"][ids] + W["positions"][:len(ids)]
+with np.errstate(all="ignore"):
+    shares = look(x)
+for h in range(HEADS):
+    print(f"head {h}, ' you' looks at:", show(shares[h, -1]))
+print("head 0, ':' looks at:", show(shares[0, 1]))
+print("attention, last token:", show(attention(x)[-1, :3]))
+p = forward(ids)[-1]
+print("next token:", [(vocab[i], round(float(p[i]), 3)) for i in np.argsort(-p)[:3]])
+
+# Bits per character on 10,000 characters that the model has never seen. Every
+# token gets at least 32 tokens of context, if there are any.
+test = encode(text[4419277:4429277])
+bits = 0
+for start in range(0, len(test) - 1, 32):
+    first = max(0, start - 32)
+    window = test[first:start + 33]
+    p = forward(window[:-1])
+    for j in range(start - first, len(window) - 1):
+        bits -= np.log2(p[j, window[j + 1]])
+print(f"score: {bits / 10000:.3f} bits per character (counting: 1.787)")
+
+# Given: add n tokens to the start, one at a time. You write it in Level 11.
+def generate(start, n, temperature=0.8, seed=1):
+    random = np.random.default_rng(seed)
+    ids = encode(start)
+    for _ in range(n):
+        p = forward(ids[-CONTEXT:])[-1].astype(float)
+        if temperature == 0:
+            ids.append(int(p.argmax()))
+        else:
+            p = p ** (1 / temperature)
+            ids.append(int(random.choice(len(p), p=p / p.sum())))
+    return decode(ids)
+
+print("temperature 0:", repr(generate("Joey:", 25, temperature=0)))
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=5"></script>
+<script>
+const el = (parent, tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; parent.append(e); return e; };
+const shown = (t) => t.replaceAll(" ", "·").replaceAll("\n", "↵");
+const pct = (p) => p > 0 && p < .005 ? "<1%" : Math.round(100 * p) + "%";
+
+// Draws the tokens. `me` is the one that looks, `shares` says how much it looks
+// at each token. Without shares, nothing is shaded.
+function drawTokens(box, tokens, me, shares, onClick) {
+  box.replaceChildren();
+  tokens.forEach((t, i) => {
+    const e = el(box, onClick ? "button" : "span", shown(t), i === me ? "me" : i > me ? "locked" : "");
+    el(e, "small", !shares ? "" : i > me ? "🔒" : pct(shares[i]));
+    if (shares && i <= me) { e.style.background = `rgba(61,90,254,${(.07 + .85 * shares[i]).toFixed(2)})`; e.style.color = shares[i] > .5 ? "#fff" : ""; }
+    if (onClick) e.onclick = () => onClick(i);
+  });
+}
+function drawGuess(box, next, onClick) {
+  box.replaceChildren();
+  for (const [t, p] of next) {
+    const e = el(box, onClick ? "button" : "span", shown(t)), d = el(box, "div");
+    if (onClick) e.onclick = () => onClick(t);
+    el(d, "i").style.width = 75 * p + "%"; el(d, "span", pct(p));
+  }
+}
+
+// The goal animation: real numbers from this model, head 0.
+(() => {
+  const LINES = [
+    { tokens: ["Joey", ":", " What", " are", " you"], look: [.01, 0, .87, .08, .04], next: [[" doing", .494], [" talking", .159], [" guys", .061]] },
+    { tokens: ["Joey", ":", " Hey", ",", " how", " you"], look: [0, 0, .07, 0, .89, .03], next: [[" do", .28], [" are", .039], [" feel", .037]] },
+    { tokens: ["Joey", ":", " Thank", " you"], look: [.08, .01, .75, .16], next: [[".", .576], ["!", .139], [",", .087]] },
+  ];
+  const stage = document.getElementById("demo-stage");
+  const draw = ({ tokens, look, next }, step) => {
+    stage.replaceChildren();
+    drawTokens(el(stage, "div", null, "toks"), tokens, tokens.length - 1, step > 0 ? look : null);
+    if (step > 1) { el(stage, "p", "The likeliest next tokens:", "next-title"); drawGuess(el(stage, "div", null, "guess"), next); }
+  };
+  Level.demo(async ({ sleep, caption }) => {
+    draw(LINES[0], 0); caption("What comes after “you”? It depends on the words before it. (A dot is a space.)"); await sleep(3400);
+    draw(LINES[0], 1); caption("So “you” looks back, and chooses where. Here it looks mostly at “What”."); await sleep(3600);
+    draw(LINES[0], 2); caption("With what it has found there, it guesses the next token."); await sleep(3600);
+    for (const line of LINES.slice(1)) {
+      draw(line, 1); caption("Another line, the same “you”: now it looks somewhere else …"); await sleep(2800);
+      draw(line, 2); caption("… and the guess is different."); await sleep(2800);
+    }
+    caption("Choosing where to look is called attention. These are real numbers from one of the model's four heads.");
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  // Small rounding differences between computers are fine.
+  const near = (got, want) => Array.isArray(got) && got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < .0025);
+  const list = (v) => Array.isArray(v) ? v.map((x) => x.toFixed(3)).join(", ") : nothing;
+  const LOOK = [[.005, .001, .073, .004, .890, .028], [.003, .083, .079, .072, .688, .075], [.053, .145, .462, .113, .161, .066], [0, .002, .025, .140, .687, .147]];
+
+  const checks = [
+    {
+      q: "What are the first three numbers of the last token at the start?",
+      got: (r) => list(r.start),
+      pass: (r) => near(r.start, [-.139, .005, -.277]),
+      hint: "The comment says: every token's vector PLUS the vector of its position. The code only looks up the tokens. W[\"positions\"] has one row for each place, and you need the first len(ids) of them.",
+    },
+    {
+      q: "How much does ' you' look at each of the six tokens, in each head?",
+      got: (r) => [0, 1, 2, 3].map((h) => `head ${h}: ${list(r["head" + h])}`).join("; "),
+      pass: (r) => LOOK.every((row, h) => near(r["head" + h], row)),
+      hint: "The shares are too extreme: almost everything goes to one token. The scores must be divided by the square root of the number of values in a query, which is 32, before softmax. np.sqrt(q.shape[-1]) gives it.",
+    },
+    {
+      q: "How much does ':' look at each token? It must not look ahead.",
+      got: (r) => list(r.colon),
+      pass: (r) => near(r.colon, [.182, .818, 0, 0, 0, 0]),
+      hint: "First get the check above green. ':' is the second token, so everything after the first two numbers must be 0. The code sets those SCORES to 0, but 0 is an ordinary score, and softmax gives it a share too. Which score does softmax turn into exactly 0?",
+    },
+    {
+      q: "What does attention give the last token? (First three numbers)",
+      got: (r) => list(r.mix),
+      pass: (r) => near(r.mix, [.096, -.288, .329]),
+      hint: "First get the checks above green. A token looks at others by their keys, but it takes home their values: what they hand over. Which table does the code use for v?",
+    },
+    {
+      q: "What comes after 'Joey: Hey, how you', and how well does the model predict unseen text?",
+      got: (r) => `${r.next ?? nothing}; ${r.score ?? nothing} bits per character`,
+      pass: (r) => r.nextT?.join() === " do, are, feel" && near(r.nextP, [.280, .039, .037]) && Math.abs(r.score - 1.638) < .004,
+      hint: "First get the checks above green. Looking is only half of the block. After it, every token should work on what it has collected. Which function is defined, but never used? Add its result to x, as with attention.",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    { bad: 'return W["tokens"][ids]\n', good: 'return W["tokens"][ids] + W["positions"][:len(ids)]\n',
+      why: "Add the vector of each position. Without it, the model can't tell in which order the tokens stand." },
+    { bad: "scores = q @ k.transpose(0, 2, 1)\n", good: "scores = q @ k.transpose(0, 2, 1) / np.sqrt(q.shape[-1])\n",
+      why: "Divide by the square root of 32. The scores were too big, so softmax gave almost everything to one token." },
+    { bad: "scores[:, later] = 0", good: "scores[:, later] = -np.inf",
+      why: "Lock later tokens with minus infinity. Softmax turns that into a share of 0. A score of 0 still gets a share." },
+    { bad: 'v = heads(linear(x, "k"))', good: 'v = heads(linear(x, "v"))',
+      why: "Mix the values, what tokens hand over. The code mixed the keys, which are only for finding the right token." },
+    { bad: "    x = x + attention(x)\n    return", good: "    x = x + attention(x)\n    x = x + feed_forward(x)\n    return",
+      why: "Let every token work on what it has collected. feed_forward was written but never used." },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    names = {"start, last token": "start", "head 0, ':' looks at": "colon", "attention, last token": "mix"}
+    names.update({f"head {h}, ' you' looks at": f"head{h}" for h in range(4)})
+    r = {}
+    def numbers(s):
+        try:
+            v = [float(x) for x in s.split()]
+        except ValueError:
+            return None
+        return v if all(x == x and abs(x) != float("inf") for x in v) else None
+    for line in printed.splitlines():
+        # The label of the looking lines contains a colon itself.
+        label, _, value = line.rpartition(": ") if " looks at: " in line else line.partition(": ")
+        if label in names:
+            r[names[label]] = numbers(value)
+        elif label == "next token":
+            pairs = literal(value)
+            r["next"] = ", ".join(f"{t!r} {p:.3f}" for t, p in pairs)
+            r["nextT"], r["nextP"] = [t for t, _ in pairs], numbers(" ".join(str(p) for _, p in pairs))
+        elif label == "score":
+            r["score"] = (numbers(value.split()[0]) or [None])[0]
+    return r
+`;
+
+  // ---------- The panel, with the learner's own code ----------
+
+  const $ = (id) => document.getElementById(id), START = $("play-text").value, LENGTH = 20;
+  let version = 0;      // changes with every new text, so late answers are dropped
+  let writing = false;
+  let seen = null, me = 0, head = 0;   // what Python said about the text, the token that looks, the head
+
+  const say = (text, bad = false) => { $("play-say").textContent = text; $("play-say").classList.toggle("bad", bad); };
+  function stop() { writing = false; $("write").textContent = `Write ${LENGTH} tokens`; }
+  function lock() { version++; stop(); $("play-card").classList.add("locked"); }
+
+  function draw() {
+    const { tokens, look, next } = seen, shares = look[head][me];
+    drawTokens($("toks"), tokens, me, shares, (i) => { me = i; draw(); });
+    const best = shares.indexOf(Math.max(...shares));
+    $("look-say").textContent = `In head ${head}, “${shown(tokens[me])}” looks most at ${best === me ? "itself" : `“${shown(tokens[best])}”`} (${pct(shares[best])}).`;
+    drawGuess($("guess"), next, (t) => { stop(); $("play-text").value += t; refresh(); });
+    [...$("heads").children].forEach((b, h) => { b.className = h === head ? "on" : ""; });
+  }
+  for (let h = 0; h < 4; h++) el($("heads"), "button", `Head ${h}`).onclick = () => { head = h; if (seen) draw(); };
+
+  // Ask the learner's code about the text in the box. Returns false if the text has changed since.
+  async function refresh() {
+    const mine = ++version, text = $("play-text").value;
+    try {
+      const r = await Level.callCode(`(lambda ids: {"count": len(ids), "tokens": [vocab[i] for i in ids[-CONTEXT:]], "look": look(vectors(ids[-CONTEXT:])).astype(float).round(4).tolist(), "next": (lambda p: [[vocab[i], float(p[i])] for i in np.argsort(-p)[:5]])(forward(ids[-CONTEXT:])[-1])} if ids else None)(encode(${JSON.stringify(text)}))`);
+      if (mine !== version) return false;
+      if (!r) { say("Type a few words first."); stop(); return false; }
+      seen = r; me = r.tokens.length - 1;
+      if (!writing) say(r.count > 64 ? `${r.count} tokens. The model sees only the last 64, shown below.` : "");
+      draw();
+      return true;
+    } catch (e) { if (mine === version) { stop(); say(e.message, true); } return false; }
+  }
+
+  async function write() {
+    if (writing) { version++; stop(); say("Stopped."); return refresh(); }
+    writing = true;
+    $("write").textContent = "Stop";
+    for (let i = 1; i <= LENGTH; i++) {
+      const mine = version;
+      try {
+        const text = await Level.callCode(`generate(${JSON.stringify($("play-text").value || "Joey:")}, 1, 0.8, ${Math.floor(Math.random() * 1e9)})`);
+        if (mine !== version || !writing) return;
+        $("play-text").value = text;
+      } catch (e) { if (mine === version) { stop(); say(e.message, true); } return; }
+      say(`${i} of ${LENGTH} tokens`);
+      if (!await refresh() || !writing) return;
+    }
+    stop();
+  }
+
+  $("play-text").oninput = () => { stop(); refresh(); };
+  $("write").onclick = write;
+  $("play-reset").onclick = () => { stop(); $("play-text").value = START; refresh(); };
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-10/python-v1",
+    timeLimitMs: 30000,
+    packages: ["numpy"],
+    files: { "attention.npz": "../../assets/tiny-gpt/attention.npz", "tokens.json": "../../assets/tiny-gpt/tokens.json" },
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => { $("play-card").classList.remove("locked"); refresh(); },
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

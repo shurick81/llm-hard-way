@@ -7,7 +7,7 @@
 # running again from the start and stopping earlier.
 #
 # level.js loads this file into the namespace of its own Python code, which
-# provides Capture, FILE and OUTPUT_FILE.
+# provides Capture, FILE, OUTPUT_FILE and model.
 import ast, bisect, collections, copy, itertools, json, linecache, random, re, symtable, sys, time, traceback, types
 
 SLICE_SECONDS = 0.15   # how long to run before reporting back to the page
@@ -267,6 +267,8 @@ def _short(v, room=60):
     if isinstance(v, types.FunctionType):
         args = v.__code__.co_varnames[:v.__code__.co_argcount]
         return f"function {v.__name__}({', '.join(args)})"
+    if type(v).__name__ == "ndarray" and v.ndim > 1 and room <= 100:
+        return "array of " + " × ".join(f"{n:,}" for n in v.shape)
     if isinstance(v, CONTAINERS) and len(v) > room:
         return f"{type(v).__name__} with {len(v):,} items…"
     try:
@@ -318,7 +320,7 @@ class Session:
 
     def restart(self):
         random.setstate(self.random_state)
-        self.ns = {"__name__": "__main__", "text": self.text,
+        self.ns = {**model, "__name__": "__main__", "text": self.text,
                    "__enumerate": enumerate, "__call": _call, "__link": _link}
         self.out = Capture(self.limit)
         self.count, self.event, self.starts = 0, None, {}

@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 09: A Window of Vectors · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Goal animation stage */
+  #demo-net { display: block; width: 100%; max-height: 380px; font: 15px system-ui, sans-serif; }
+  #demo-net .token { font: 600 15px var(--mono); }
+
+  .demo-more { margin: 10px 0 0; }
+  .demo-more a { color: var(--accent); }
+
+  textarea#code { min-height: 1430px; }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief details pre { margin: 8px 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; }
+  .brief ul, .brief ol { margin: 0 0 8px; padding-left: 22px; }
+  .brief li { margin-bottom: 4px; }
+  .model-card { padding: 12px 18px; margin-bottom: 16px; }
+  .model-card summary { cursor: pointer; }
+  .model-card pre { margin-top: 12px; border-radius: 8px; max-height: 520px; }
+  .sizes { padding: 16px 18px; margin-top: 16px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes a, .play-card a { color: var(--accent); }
+  .sizes p, .play-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* The "Train, then compare" panel */
+  .play-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .play-card { padding: 16px 18px; }
+  .play-card.locked .play-body { display: none; }
+  .play-card:not(.locked) .play-locked { display: none; }
+  .play-locked { margin: 0; color: var(--muted); }
+  .play-card .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .play-card .row label { font-weight: 600; }
+  .play-card progress { flex: 0 1 220px; accent-color: var(--accent); }
+  .play-card input[type=text] { flex: 1 1 220px; min-width: 0; font: 14px var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; }
+  .play-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 28px; }
+  .texts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 1000px) { .play-grid { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 600px) { .texts { grid-template-columns: minmax(0, 1fr); } }
+  .play-card h3 { font-size: 14px; margin: 14px 0 6px; }
+  .texts h3 { margin-top: 0; }
+  .texts h3 span { font-weight: 400; color: var(--muted); }
+  .play-grid svg { display: block; width: 100%; font: 15px system-ui, sans-serif; }
+  .texts pre { min-height: 230px; margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #say { min-height: 3em; margin: 4px 0 0; }
+  #say.bad, #write-say.bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 09: A Window of Vectors</h1>
+  <a href="../../conventional/09-window-of-vectors/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <svg id="demo-net" viewBox="0 0 1000 330" role="img" aria-label="A window of 8 tokens slides over a line of text. The 8 vectors are mixed into a hidden layer, which gives the most likely next tokens."></svg>
+    <p class="demo-more"><strong>Start here:</strong> <a href="../../demos/window/">try every part of this model by hand, in seven short steps →</a> No code needed. Then come back and repair the real thing.</p>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>A language model does one job: it reads some text and says <strong>how likely each next token is</strong>. In this level you repair one that reads the last <strong>8 tokens</strong>.</p>
+      <p>Why not just look the 8 tokens up and count what came next, as in Level 04? Because about 95% of the time, that exact run was never seen before. But similar words have similar vectors, as in Level 07. So a <em>new</em> run can still <strong>resemble</strong> old ones. That is how this model finally beats counting.</p>
+      <ol>
+        <li><strong>Window.</strong> Take the last 8 tokens. Look up their vectors and put them side by side: one long row of numbers.</li>
+        <li><strong>Hidden layer.</strong> Make new numbers from that row. Each one is a mix of the whole row, bent with <code>tanh</code>.</li>
+        <li><strong>Predict.</strong> Turn the result into one vector. The next token is the one whose own vector fits it best.</li>
+        <li><strong>Gradients.</strong> Compare the guess with the real next token, and find each weight's share of the mistake.</li>
+        <li><strong>Train.</strong> Move every weight a little, so that the mistake gets smaller. Repeat.</li>
+      </ol>
+      <p>The program has these five steps in this order, and <strong>each has one bug</strong>. The checks tell you where to look, so work from top to bottom. You don't need to follow every line of the code.</p>
+      <details>
+        <summary>Which words do I need?</summary>
+        <ul>
+          <li><strong>Token:</strong> a piece of text, a word or part of one. The model knows 2,000.</li>
+          <li><strong>Vector:</strong> a list of numbers that stands for a token.</li>
+          <li><strong>Weights:</strong> all the numbers the model has learned. The vectors are weights too.</li>
+          <li><strong>Hidden layer:</strong> the numbers in between, neither input nor answer.</li>
+          <li><strong>Loss:</strong> how wrong the model is, on average. Lower is better.</li>
+          <li><strong>Gradient:</strong> for each weight, which way the loss goes up, and how steeply.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Step 1: what is a window?</summary>
+        <p>With a window of 3 tokens instead of 8, <code>Joey : Hey , how</code> gives these examples:</p>
+        <pre>the window sees     and must guess
+↵    ↵    ↵         Joey
+↵    ↵    Joey      :
+↵    Joey :         Hey
+Joey :    Hey       ,
+:    Hey  ,         how</pre>
+        <p>↵ is a line break. It fills the places before the text starts. The token to guess is <strong>never</strong> in its own window: that would give the answer away.</p>
+      </details>
+      <details>
+        <summary>Step 2: how is a hidden number made?</summary>
+        <p>Imagine a window of 2 tokens, with 2 numbers each:</p>
+        <pre>side by side    1     2    -1     0
+weights       0.5  -0.5     1   0.3
+
+multiply and add up   0.5 - 1 - 1 + 0  =  -1.5
+add one more weight   -1.5 + 0.2       =  -1.3
+bend                  tanh(-1.3)       =  -0.86</pre>
+        <p>That is one hidden number. The model you load makes 512 of them, each with its own weights, and each sees the whole window. In the code, <code>x @ W["hidden"]</code> does "multiply and add up" for all of them at once.</p>
+      </details>
+      <details>
+        <summary>Step 2: why bend at all?</summary>
+        <p><code>tanh</code> squeezes any number into the range from −1 to 1. Small numbers hardly change, and big ones are flattened: 0.1 stays 0.1, but 3 becomes 0.995.</p>
+        <p>Think of <em>not good</em> and <em>not bad</em>. "Not" makes one of them worse and the other better. A model that only adds can't do that: each token pushes the scores in its own fixed way, <strong>whatever the other tokens are</strong>. With the bend, the effect of one token can depend on the others. <a href="../../demos/window/#step5">Try the puzzle in step 5 →</a></p>
+      </details>
+      <details>
+        <summary>Step 4: how does the mistake find its way back?</summary>
+        <p>It starts as in Level 07: <strong>predicted minus real</strong>. If the real token got 20%, that is 0.2 − 1 = −0.8: too low. Then the program walks back through the model and asks at each table: how much did you add to this mistake? This is <strong>backpropagation</strong>.</p>
+        <ul>
+          <li>Back through a table: multiply by the same table, turned on its side (<code>.T</code>).</li>
+          <li>Back through <code>tanh</code>: multiply by its slope, <code>1 - h ** 2</code>. Where tanh is flat, almost nothing gets through.</li>
+        </ul>
+        <p>You don't have to trust it. Check 4 nudges single numbers and measures how the loss changes, as before. <a href="../../demos/window/#step6">Walk it by hand with only 2 weights, in step 6 →</a></p>
+      </details>
+      <details>
+        <summary>Step 5: why train on only 128 places at a time?</summary>
+        <p>The training text here has 318,759 tokens. Going through all of them for a single step would take far too long. A few random places give a rough direction, and many rough steps beat a few perfect ones. It also makes the loss jump about a little.</p>
+      </details>
+      <details>
+        <summary>Score: what are bits per character?</summary>
+        <p>Perplexity counts the choices <strong>per token</strong>. Our tokens now have different lengths, so that would be unfair to models with long tokens. Instead we add up the surprise, <code>-log2(P)</code>, over the whole text, and divide by its number of <strong>characters</strong>. Lower is better.</p>
+      </details>
+      <p><strong>There are two models here.</strong> <code>W</code> is <em>ours</em>: 846,464 weights that we trained for about 5 minutes with PyTorch. <code>fresh()</code> gives you <em>your own</em>: 101,024 random weights that know nothing yet. The same code runs both.</p>
+      <p>When all five checks are green, <strong>you can train your own model under the code, and let both write a scene.</strong></p>
+      <p class="credit">One run takes about 5 to 10 seconds. Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <details class="card model-card">
+      <summary><strong>🔒 Given: our weights, the tokens and fresh().</strong> This has already run. Open to see how it works.</summary>
+      <pre id="model-code"></pre>
+    </details>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python, the weights and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! Your code reads 8 tokens at once, and with our weights it beats counting. <a href="#training">Now train your own model ↓</a> One thing is still clumsy: the window always looks at the same 8 places. What if the model could choose where to look? That is <a href="../10-attention/">Level 10: Attention</a>.</div>
+    </div>
+
+    <div class="card output">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>Does it beat counting?</h2>
+      <table>
+        <thead><tr><th>Bits per character, lower is better</th><th>10,000 characters</th><th>Whole test text</th></tr></thead>
+        <tbody>
+          <tr><td>Counting, 2 tokens (Level 04)</td><td>1.787</td><td>1.805</td></tr>
+          <tr class="ours"><td>Window of 8, our weights</td><td>1.756</td><td>1.719</td></tr>
+          <tr><td><a href="../11-tiny-gpt/">Tiny GPT, Level 11</a></td><td>1.569</td><td>1.549</td></tr>
+        </tbody>
+      </table>
+      <p>Your code measures the first column. That lead is small, so we also measured the whole test text, about 480,000 characters, where it is clearer.</p>
+    </div>
+
+    <div class="card sizes">
+      <h2>Which vectors ended up close?</h2>
+      <table>
+        <thead><tr><th>Token</th><th>Closest in our model</th></tr></thead>
+        <tbody>
+          <tr><td><code>Monica</code></td><td>Chandler, Phoebe, Rachel, Ross, Joey</td></tr>
+          <tr><td><code>&nbsp;two</code></td><td>three, four, five, six</td></tr>
+          <tr><td><code>&nbsp;mom</code></td><td>Mom, mother, dad, father, wife</td></tr>
+        </tbody>
+      </table>
+      <p>This is why long context works now. What the model learns after <code>Monica</code> also helps it after <code>Phoebe</code>.</p>
+    </div>
+
+    <div class="card sizes">
+      <h2>Is this how ChatGPT and Claude work?</h2>
+      <table>
+        <thead><tr><th></th><th>This level</th><th>A large model</th></tr></thead>
+        <tbody>
+          <tr><td>Predicts the next token</td><td>yes</td><td>yes</td></tr>
+          <tr><td>Tokens as vectors</td><td>yes</td><td>yes</td></tr>
+          <tr><td>Mix and bend</td><td>1 layer</td><td>dozens of layers</td></tr>
+          <tr><td>Learns by walking back</td><td>yes</td><td>yes</td></tr>
+          <tr><td>Weights</td><td>846,464</td><td>billions</td></tr>
+          <tr><td>Can look at</td><td>8 tokens</td><td>many thousands</td></tr>
+          <tr><td>Chooses where to look</td><td>no</td><td>yes: attention</td></tr>
+        </tbody>
+      </table>
+      <p>Chat assistants also get extra training on good answers. Like this model, they learn what usually comes next, not what is true. That is one reason why they can sound sure and still be wrong.</p>
+    </div>
+  </section>
+</main>
+
+<div class="play-wrap" id="training">
+  <section class="card play-card locked" id="play-card">
+    <h2>Train, then compare</h2>
+    <p class="play-locked">🔒 Pass all five checks to unlock this panel. It trains and writes with your own code.</p>
+    <div class="play-body">
+      <div class="play-grid">
+        <div>
+          <h3>1. Train your own model</h3>
+          <div class="row"><button class="primary" id="play">▶ Train</button><button id="again">Start again</button><progress id="progress" max="1500" value="0" aria-label="Training steps done"></progress></div>
+          <strong id="when"></strong>
+          <p id="say" role="status"></p>
+          <svg id="curve" viewBox="0 0 600 336" role="img" aria-label="Bits per character during training, with lines at counting and at our model"></svg>
+          <p class="note">Bits per character on 10,000 unseen characters, measured every 100 steps. Lower is better.</p>
+        </div>
+        <div>
+          <h3>2. Let both models write</h3>
+          <form class="row" id="write-form"><label for="write-start">Start</label><input type="text" id="write-start" value="Monica: I can't believe" maxlength="200" spellcheck="false" autocapitalize="off" autocomplete="off"><button class="primary" id="write-go">Write 80 tokens</button></form>
+          <div class="texts">
+            <div><h3>Yours <span id="yours-steps"></span></h3><pre id="yours"></pre></div>
+            <div><h3>Ours <span>60,000 steps</span></h3><pre id="ours"></pre></div>
+          </div>
+          <p class="note" id="write-say" role="status"></p>
+          <p class="note"><strong>Try this:</strong> write once before any training, then after 100 steps, and again at the end. Watch when the first real words, names and line breaks appear.</p>
+          <p class="note">Give it a few words to start from. Before the start there are only line breaks, and the models have never seen so many in a row.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="model"># Given: runs once, before your program.
+import json, re
+import numpy as np
+
+# OUR weights, trained by us: a dictionary of tables, by name.
+#   W["tokens"]       2000 x 128   the vector of every token
+#   W["hidden"]       1024 x 512   mixes the 8 vectors (8 x 128 = 1024 numbers)
+#   W["hidden.add"]          512
+#   W["out"]           512 x 128   turns the hidden numbers into one vector
+#   W["out.add"]             128
+W = {name: table.astype(np.float32) for name, table in np.load("window.npz").items()}
+WINDOW = 8
+
+# The tokens of Level 08: 94 characters, then 1,906 joins.
+with open("tokens.json") as f:
+    saved = json.load(f)
+vocab = list(saved["chars"]) + [a + b for a, b in saved["merges"]]
+token_id = {token: i for i, token in enumerate(vocab)}
+rank = {tuple(pair): i for i, pair in enumerate(saved["merges"])}
+
+# Text -> token IDs. Start with characters and keep joining the best pair.
+def encode(text):
+    ids = []
+    for piece in re.findall(r" ?\w+| ?[^\w\s]+|\s", text):
+        parts = list(piece)
+        while len(parts) > 1:
+            pairs = list(zip(parts, parts[1:]))
+            best = min(pairs, key=lambda pair: rank.get(pair, len(vocab)))
+            if best not in rank:
+                break
+            i = pairs.index(best)
+            parts[i:i + 2] = [best[0] + best[1]]
+        ids += [token_id[p] for p in parts if p in token_id]   # skip unknown characters
+    return ids
+
+# Token IDs -> text.
+def decode(ids):
+    return "".join(vocab[i] for i in ids)
+
+# Any numbers -> probabilities that add up to 1.
+def softmax(x):
+    e = np.exp(x - x.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+
+# YOUR model, before training: small random numbers. It has the same five
+# tables as W, but they are smaller: 32 numbers per token, 128 hidden numbers.
+def fresh(seed=0, d=32, h=128):
+    r = np.random.default_rng(seed)
+    n = len(vocab)
+    return {"tokens": r.normal(0, 0.1, (n, d)), "hidden": r.normal(0, 1, (WINDOW * d, h)) / np.sqrt(WINDOW * d),
+            "hidden.add": np.zeros(h), "out": r.normal(0, 1, (h, d)) / np.sqrt(h), "out.add": np.zeros(d)}
+
+# The last million characters of the training text, as tokens. The same piece
+# always gives the same tokens, so encode each different piece only once.
+pieces = re.findall(r" ?\w+| ?[^\w\s]+|\s", text[3198335:4198335])
+known = {piece: encode(piece) for piece in set(pieces)}
+train_ids = np.array([i for piece in pieces for i in known[piece]])
+
+# 10,000 characters of test text, as in Level 11.
+test_ids = np.array(encode(text[4419277:4429277]))
+</script>
+
+<script type="text/plain" id="starter"># Level 09: A window of vectors
+# Given: W (our weights), fresh, WINDOW, vocab, token_id, encode,
+# decode and softmax. Every function gets the weights to use as W,
+# so the same code runs our model and yours.
+import numpy as np
+
+# 1. Windows. For every token, the WINDOW tokens before it.
+#    Before the start of the text there are line breaks.
+def windows(ids):
+    padded = [token_id["\n"]] * WINDOW + list(ids)
+    return np.array([padded[i + 1:i + 1 + WINDOW] for i in range(len(ids))])
+
+# 2. Hidden layer. Put the vectors of a window side by side, mix them
+#    with a table of weights, and bend the result with tanh.
+def hidden(W, X):
+    x = W["tokens"][X].reshape(len(X), -1)
+    return x @ W["hidden"] + W["hidden.add"]
+
+# 3. Predict. Turn the hidden numbers into one vector. The next token
+#    is the one whose own vector fits it best.
+def forward(W, X):
+    out = hidden(W, X) @ W["out"]
+    return softmax(out @ W["tokens"].T)
+
+# The average surprise about the real next tokens Y, as in Level 07.
+def loss(W, X, Y):
+    return float(-np.log(forward(W, X)[np.arange(len(Y)), Y]).mean())
+
+# 4. Gradients. Start from predicted minus real, and walk back through
+#    the model, one step at a time. d_... says how the loss changes
+#    when the numbers at that step change.
+def gradients(W, X, Y):
+    h = hidden(W, X)
+    out = h @ W["out"] + W["out.add"]
+    d = softmax(out @ W["tokens"].T)                # predicted ...
+    d[np.arange(len(Y)), Y] -= 1                    # ... minus real
+    d /= len(Y)
+    d_out = d @ W["tokens"]
+    d_hidden = (d_out @ W["out"].T) * (1 - h ** 2)      # back through tanh
+    d_x = d_hidden @ W["hidden"].T
+    x = W["tokens"][X].reshape(len(X), -1)
+    g = {"out": h.T @ d_out, "out.add": d_out.sum(axis=0),
+         "hidden": x.T @ d_hidden, "hidden.add": d_hidden.sum(axis=0),
+         "tokens": d.T @ out}
+    return g
+
+# 5. Train. Many small steps downhill, each on a few random places
+#    in the text. Returns the loss at every step, and changes W.
+def train(W, ids, steps, lr=0.5, batch=128, seed=0):
+    random = np.random.default_rng(seed)
+    ids = np.asarray(ids)
+    losses = []
+    for _ in range(steps):
+        i = random.integers(0, len(ids) - WINDOW, batch)
+        X = ids[i[:, None] + np.arange(WINDOW)]
+        Y = ids[i + WINDOW]
+        losses.append(loss(W, X, Y))
+        g = gradients(W, X, Y)
+        for name in W:
+            W[name] = W[name] + lr * g[name]
+    return losses
+</script>
+
+<script type="text/plain" id="output-code">line = "Joey: Hey, how you"
+X = windows(encode(line) + [0])     # one more token, so that the last window is full
+print("first window:", [vocab[i] for i in X[0]])
+print("last window:", [vocab[i] for i in X[-1]])
+
+last = X[-1:]
+print("hidden layer:", " ".join(f"{v:.3f}" for v in hidden(W, last)[0, :3]))
+p = forward(W, last)[0]
+print("next token:", [(vocab[i], round(float(p[i]), 3)) for i in np.argsort(-p)[:3]])
+
+# Nudge one number of an untrained model up and down, as in Level 07.
+yours = fresh()
+places = np.arange(4) * 10
+X, Y = train_ids[places[:, None] + np.arange(WINDOW)], train_ids[places + WINDOW]
+g = gradients(yours, X, Y)
+
+def measured(name, spot, eps=1e-5):
+    old = yours[name][spot]
+    yours[name][spot] = old + eps
+    up = loss(yours, X, Y)
+    yours[name][spot] = old - eps
+    down = loss(yours, X, Y)
+    yours[name][spot] = old
+    return (up - down) / (2 * eps)
+
+for name, spot in [("out", (0, 0)), ("hidden", (0, 0)), ("tokens", (int(X[0, 0]), 0))]:
+    print(f"gradient in {name}: formula {g[name][spot]:.5e}, measured {measured(name, spot):.5e}")
+
+with np.errstate(all="ignore"):     # no warnings if the numbers explode
+    losses = train(yours, train_ids, 30)
+print(f"loss, first step: {losses[0]:.4f}")
+print(f"loss, step 30: {losses[-1]:.4f}")
+
+# Bits per character on text that no model here was trained on.
+def score(W):
+    P = forward(W, windows(test_ids))
+    real = P[np.arange(1, len(test_ids)), test_ids[1:]]     # all but the first token
+    return float(-np.log2(real).sum() / 10000)
+
+print(f"score of our weights: {score(W):.3f} bits per character (counting: 1.787)")
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=5"></script>
+<script>
+// Adds an SVG element to a parent.
+const mk = (parent, tag, at, text) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in at) e.setAttribute(k, at[k]);
+  if (text != null) e.textContent = text;
+  parent.append(e);
+  return e;
+};
+
+// The goal animation: real numbers from our model. `vectors` holds the first 8
+// of each token's 128 numbers. Each frame has the first 48 of 512 hidden
+// numbers, 16 of the 128 numbers that come out, and the likeliest next tokens.
+(() => {
+  const { tokens, vectors, frames } = {"tokens":["Monica",":"," Oh"," my"," God","!"," I"," can","'","t"," believe"," you"],"vectors":[[0.42,0.04,0.11,0.24,-0.02,-0.3,0.12,0.02],[-0.16,0.06,0.13,-0.09,0.27,-0.04,-0.4,0.04],[-0.26,0.54,0.4,0.16,0.2,0.43,0.02,-0.16],[0.06,0.25,0.2,-0.22,0.47,-0.17,-0.2,0.05],[-0.16,-0.21,-0.06,-0.04,0.01,-0.33,-0.17,-0.45],[0.37,0.15,0.05,0.03,0.36,-0.3,-0.51,-0.02],[-0.4,-0.13,-0.0,-0.08,0.6,0.2,0.35,0.19],[-0.0,-0.33,-0.22,0.35,0.33,-0.04,0.2,0.28],[0.4,0.17,-0.37,0.45,0.0,0.52,0.23,0.37],[-0.11,0.02,-0.54,-0.02,-0.46,-0.21,0.25,-0.52],[0.23,0.47,-0.51,-0.39,-0.16,0.31,-0.51,-0.16],[0.07,-0.25,0.02,-0.2,0.23,0.43,0.38,-0.2]],"frames":[{"hidden":[-0.33,0.42,0.43,0.1,-0.01,-0.75,0.46,-0.18,-0.27,0.61,-0.15,-0.25,0.23,0.18,0.27,0.28,-0.27,-0.0,-0.49,0.4,-0.12,0.61,-0.16,0.45,-0.29,-0.23,-0.14,0.13,-0.11,-0.1,-0.16,-0.22,-0.33,-0.18,0.1,-0.19,0.43,0.09,-0.17,0.94,0.3,0.45,0.2,-0.78,-0.34,-0.01,0.06,-0.23],"out":[-0.02,-0.07,-0.03,0.06,-0.01,0.02,-0.04,-0.11,0.11,-0.17,-0.02,-0.36,-0.02,0.06,-0.03,0.04],"next":[["'",0.198],["not",0.133],[" do",0.054],[" I",0.04]]},{"hidden":[0.01,-0.17,0.34,-0.14,-0.31,-0.43,0.19,-0.01,-0.04,0.31,0.17,0.14,0.17,0.11,0.1,0.38,-0.2,0.14,-0.42,-0.22,-0.25,0.09,0.15,-0.39,-0.26,-0.33,-0.4,0.35,0.54,-0.26,0.08,0.14,-0.24,0.12,0.1,-0.5,0.2,0.28,-0.19,0.96,0.18,0.37,-0.44,-0.57,0.11,-0.4,0.54,-0.14],"out":[-0.04,0.08,-0.14,0.03,-0.04,-0.06,-0.07,-0.12,-0.06,-0.02,-0.03,-0.71,0.04,0.13,0.12,-0.02],"next":[["t",0.934],["ve",0.017],["s",0.007],["m",0.005]]},{"hidden":[-0.1,0.2,0.31,-0.21,0.39,-0.34,0.18,0.26,0.05,0.35,0.17,0.15,0.09,0.04,0.24,-0.24,0.03,0.14,-0.5,0.24,0.16,0.27,-0.64,-0.04,-0.19,-0.32,-0.08,0.27,0.27,-0.21,-0.09,-0.15,0.13,-0.03,0.23,-0.05,0.12,0.52,0.05,0.86,0.11,-0.03,0.02,-0.56,-0.26,0.45,-0.02,-0.34],"out":[0.07,-0.03,-0.03,-0.0,0.14,0.12,-0.08,-0.09,0.12,-0.13,-0.05,-0.22,-0.04,0.05,0.03,-0.05],"next":[[" believe",0.523],[" do",0.021],[" get",0.017],[" have",0.016]]},{"hidden":[0.16,0.31,0.04,0.13,-0.05,-0.58,0.16,0.08,-0.08,-0.77,0.44,0.38,-0.27,0.18,0.01,0.07,-0.03,-0.2,-0.65,0.2,0.15,0.26,-0.46,0.0,0.08,-0.19,-0.28,0.12,0.35,-0.01,0.22,-0.07,-0.27,0.25,0.44,0.01,0.14,0.13,-0.22,0.26,-0.26,0.31,0.12,-0.17,-0.15,0.05,0.37,-0.24],"out":[0.08,-0.01,-0.07,0.09,0.22,-0.03,0.03,0.04,0.12,-0.03,0.04,-0.32,0.04,-0.06,-0.03,-0.07],"next":[[" you",0.236],[" this",0.195],[" it",0.13],[" that",0.092]]}]};
+  const SIZE = 8, svg = document.getElementById("demo-net");
+  const shown = (t) => t.replaceAll(" ", "·");
+  // Blue for positive, orange for negative, stronger for bigger numbers.
+  const color = (v) => `${v < 0 ? "rgba(217,119,6," : "rgba(61,90,254,"}${(0.08 + 0.92 * Math.min(1, Math.abs(v) * 1.4)).toFixed(2)})`;
+  let x = 10;
+  const chips = tokens.map((t) => { const w = 20 + 9.2 * t.length, at = { x, w, mid: x + w / 2 }; x += w + 8; return at; });
+
+  // k: which window. stage: 0 tokens, 1 vectors, 2 hidden layer, 3 guess, 4 the real token.
+  function draw(k, stage) {
+    const { hidden, out, next } = frames[k], end = k + SIZE;
+    svg.replaceChildren();
+    const label = (y, text) => mk(svg, "text", { x: 700, y, fill: "#6b6a64" }, text);
+    const left = chips[k].x - 5, right = chips[end - 1].x + chips[end - 1].w + 5;
+    mk(svg, "rect", { x: left, y: 5, width: right - left, height: 40, rx: 9, fill: "#eef0ff", stroke: "#3d5afe", "stroke-width": 2 });
+    tokens.forEach((t, i) => {
+      if (i > end || (i === end && stage < 4)) return;
+      const inside = i >= k && i < end, { x, w, mid } = chips[i];
+      mk(svg, "rect", { x, y: 11, width: w, height: 28, rx: 6, fill: i === end ? "#c9ecd5" : inside ? "#fff" : "#f0efea" });
+      mk(svg, "text", { x: mid, y: 30, class: "token", "text-anchor": "middle", fill: inside || i === end ? "#1d1d1b" : "#a5a39b" }, shown(t));
+    });
+    if (stage < 4) {
+      const { x, w, mid } = chips[end];
+      mk(svg, "rect", { x, y: 11, width: w, height: 28, rx: 6, fill: "none", stroke: "#a5a39b", "stroke-dasharray": "4 3" });
+      mk(svg, "text", { x: mid, y: 30, class: "token", "text-anchor": "middle", fill: "#6b6a64" }, "?");
+    }
+    label(30, "the last 8 tokens");
+    if (stage < 1) return;
+    for (let i = k; i < end; i++) {
+      vectors[i].forEach((v, j) => mk(svg, "rect", { x: chips[i].mid - 8, y: 58 + 11 * j, width: 16, height: 10, fill: color(v) }));
+      if (stage >= 2) mk(svg, "path", { d: `M ${chips[i].mid} 147 L 40 185 L 615 185 Z`, fill: "#3d5afe", "fill-opacity": .05, stroke: "#a5a39b", "stroke-opacity": .5 });
+    }
+    label(106, "a vector for each token");
+    if (stage < 2) return;
+    hidden.forEach((v, j) => mk(svg, "rect", { x: 40 + 12 * j, y: 187, width: 11, height: 18, fill: color(v) }));
+    label(201, "hidden layer: everything mixed");
+    if (stage < 3) return;
+    mk(svg, "path", { d: "M 40 208 L 616 208 L 200 236 L 40 236 Z", fill: "#f0efea" });
+    out.forEach((v, j) => mk(svg, "rect", { x: 40 + 10 * j, y: 239, width: 9, height: 18, fill: color(3 * v) }));
+    mk(svg, "text", { x: 40, y: 280, fill: "#6b6a64" }, "one vector comes out");
+    mk(svg, "text", { x: 222, y: 253, fill: "#6b6a64" }, "whose vector fits best? →");
+    next.forEach(([t, p], i) => {
+      const y = 226 + 26 * i;
+      mk(svg, "text", { x: 505, y: y + 15, class: "token", "text-anchor": "end", fill: "#1d1d1b" }, shown(t));
+      mk(svg, "rect", { x: 515, y, width: 380 * p, height: 20, rx: 4, fill: i ? "#c5cae9" : "#3d5afe" });
+      mk(svg, "text", { x: 523 + 380 * p, y: y + 15, fill: "#1d1d1b" }, `${(100 * p).toFixed(0)}%`);
+    });
+  }
+
+  Level.demo(async ({ sleep, caption }) => {
+    draw(0, 0); caption("The model sees the last 8 tokens. What comes next? (A dot is a space.)"); await sleep(3200);
+    draw(0, 1); caption("Every token is looked up: it becomes a vector. Each color is one of its numbers."); await sleep(3600);
+    draw(0, 2); caption("All 8 vectors are mixed in the hidden layer, and every hidden number sees all of them."); await sleep(3600);
+    draw(0, 3); caption("One vector comes out. The tokens whose own vectors fit it best are the likeliest."); await sleep(3800);
+    draw(0, 4); await sleep(1500);
+    for (let k = 1; k < frames.length; k++) {
+      caption("The window moves on by one token, and the same model guesses again.");
+      draw(k, 3); await sleep(2300);
+      draw(k, 4); await sleep(1300);
+    }
+    caption("These are real numbers from the model you will load. About 95% of all runs of 8 tokens are new to it, and it can still guess.");
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const list = (tokens) => Array.isArray(tokens) ? tokens.map(Level.repr).join(" ") : nothing;
+  const numbers = (s) => (s?.match(/-?\d+(\.\d+)?(e[+-]?\d+)?/g) ?? []).map(Number);
+  // Small rounding differences between computers are fine.
+  const near = (s, want, tolerance) => {
+    const got = numbers(s);
+    return got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < tolerance);
+  };
+  // Do the formula and the measured slope agree?
+  const agree = (s) => {
+    const [formula, measured, ...more] = numbers(s);
+    return !more.length && !!measured && Math.abs(formula - measured) <= 1.01e-4 * Math.abs(measured);
+  };
+
+  const checks = [
+    {
+      q: "Which 8 tokens are in the first window, and in the last one?",
+      got: (r) => `first: ${list(r.first)}; last: ${list(r.last)}`,
+      pass: (r) => same(r.first, Array(8).fill("\n")) && same(r.last, ["\n", "\n", "Joey", ":", " Hey", ",", " how", " you"]),
+      hint: "The window must hold only the tokens BEFORE the one to predict. Otherwise the model can simply read the answer. After padding with 8 line breaks, token i sits at place i + 8. Where do the 8 places before it start?",
+    },
+    {
+      q: "What are the first three hidden numbers for the last window?",
+      got: (r) => r.hidden ?? nothing,
+      pass: (r) => near(r.hidden, [0.087, -0.446, -0.008], 0.002),
+      hint: "First get the check above green. Then: the comment says two things happen, mix and bend. The code only mixes. np.tanh(...) bends a whole table at once.",
+    },
+    {
+      q: "What does our model expect after 'Joey: Hey, how you'?",
+      got: (r) => Array.isArray(r.next) ? r.next.map(([t, p]) => `${Level.repr(t)} ${p}`).join(", ") : nothing,
+      pass: (r) => same(r.next?.map(([t]) => t), [" did", " got", " do"]) && r.next.every(([, p], i) => Math.abs(p - [0.088, 0.061, 0.053][i]) < 0.002),
+      hint: "First get the checks above green. The model has five tables: tokens, hidden, hidden.add, out and out.add. Which one does forward never use? Compare it with the line in gradients that computes out.",
+    },
+    {
+      q: "Does the formula for the gradient agree with the measured slope, in all three tables?",
+      got: (r) => `out: ${r.gradOut ?? nothing}; hidden: ${r.gradHidden ?? nothing}; tokens: ${r.gradTokens ?? nothing}`,
+      pass: (r) => agree(r.gradOut) && agree(r.gradHidden) && agree(r.gradTokens),
+      hint: "First get the checks above green. Only tokens is wrong. That table is used twice: at the end, to find the token that fits best, and at the start, for the 8 vectors of the window. The two gradients must be added. d_x is already computed but never used. np.add.at(table, X, numbers) adds each window's numbers to the rows of its tokens.",
+    },
+    {
+      q: "How does the loss develop in 30 steps? And how well do our weights predict unseen text?",
+      got: (r) => `step 1: ${r.lossFirst ?? nothing}; step 30: ${r.lossLast ?? nothing}; score: ${r.score ?? nothing}`,
+      pass: (r) => near(r.lossFirst, [7.5966], 0.001) && near(r.lossLast, [7.0434], 0.001) && Math.abs(parseFloat(r.score) - 1.756) < 0.003,
+      hint: "First get the checks above green. An even guess among 2,000 tokens has a loss of ln 2,000 = 7.60. Training should bring it down, but it goes up. The gradient points uphill. In which direction should a step go?",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "padded[i + 1:i + 1 + WINDOW]", good: "padded[i:i + WINDOW]",
+      why: "Stop the window just before the token to predict. It was one place too far right, so the model could see the answer.",
+    },
+    {
+      bad: 'return x @ W["hidden"] + W["hidden.add"]', good: 'return np.tanh(x @ W["hidden"] + W["hidden.add"])',
+      why: "Bend the mixed numbers with tanh. Without it, the two tables in a row could do no more than one.",
+    },
+    {
+      bad: 'out = hidden(W, X) @ W["out"]\n', good: 'out = hidden(W, X) @ W["out"] + W["out.add"]\n',
+      why: "Add the row out.add. It was learned together with the other weights, so the model needs it.",
+    },
+    {
+      bad: '"tokens": d.T @ out}\n', good: '"tokens": d.T @ out}                           # used at the end ...\n    np.add.at(g["tokens"], X, d_x.reshape(len(X), WINDOW, -1))   # ... and at the start\n',
+      why: "Add the second part of the gradient of tokens. The table is used at the end and at the start of the model, but only the end was counted.",
+    },
+    {
+      bad: "W[name] + lr * g[name]", good: "W[name] - lr * g[name]",
+      why: "Step against the gradient. It points uphill, and we want the loss to go down.",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    texts = {
+        "hidden layer": "hidden", "gradient in out": "gradOut", "gradient in hidden": "gradHidden", "gradient in tokens": "gradTokens",
+        "loss, first step": "lossFirst", "loss, step 30": "lossLast", "score of our weights": "score",
+    }
+    values = {"first window": "first", "last window": "last", "next token": "next"}
+    result = {}
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label in texts:
+            result[texts[label]] = value.strip()
+        elif label in values:
+            result[values[label]] = literal(value)
+    return result
+`;
+
+  // ---------- The panel, with the learner's own code ----------
+
+  // Added to the learner's variables after a run that passed. Training calls
+  // the learner's train, and writing calls windows and forward.
+  const HELPERS = `
+def _play_new():
+    global _play_W
+    _play_W = fresh()
+    return score(_play_W)
+
+# A new seed for every chunk. Otherwise each would repeat the same places.
+def _play_steps(n, seed, with_score):
+    losses = train(_play_W, train_ids, n, seed=seed)
+    return {"loss": float(np.mean(losses)), "score": score(_play_W) if with_score else None}
+
+def _play_next(weights, ids, seed, temperature=0.8):
+    p = forward(weights, windows(ids[-WINDOW:] + [0])[-1:])[0].astype(float) ** (1 / temperature)
+    return ids + [int(np.random.default_rng(seed).choice(len(p), p=p / p.sum()))]
+
+def _play_write(yours, ours, seed):
+    yours, ours = _play_next(_play_W, yours, seed), _play_next(W, ours, seed)
+    return {"yours": yours, "ours": ours, "yoursText": decode(yours), "oursText": decode(ours)}
+`;
+
+  const $ = (id) => document.getElementById(id);
+  const LAST = 1500, CHUNK = 25, SCORE_EVERY = 100, COUNTING = 1.787, OURS = 1.756, LENGTH = 80;
+  const count = (n) => n.toLocaleString("en");
+  let points = [];       // [step, bits per character]
+  let step = 0, lossNow = null;
+  let version = 0;       // changes with every new training, so late answers are dropped
+  let writing = 0;       // changes to stop the writing
+  let playing = false, busy = false;
+  let started = 0, startedAt = 0;   // when and at which step this stretch of training began
+
+  function stopWriting() { writing++; $("write-go").textContent = `Write ${LENGTH} tokens`; }
+
+  function lock() {
+    version++;
+    playing = busy = false;
+    stopWriting();
+    $("play-card").classList.add("locked");
+  }
+
+  async function unlock() {
+    const mine = ++version;
+    try {
+      await Level.callCode(`exec(${JSON.stringify(HELPERS)}, train.__globals__)`);
+      if (mine !== version) return;
+      await restart();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  function fail(e) {
+    playing = busy = false;
+    $("play-card").classList.remove("locked");
+    $("play").disabled = false;
+    $("play").textContent = "▶ Go on";
+    $("say").textContent = e.message;
+    $("say").classList.add("bad");
+  }
+
+  // Go back to a model with random weights.
+  async function restart() {
+    const mine = ++version;
+    playing = false;
+    busy = true;
+    stopWriting();
+    try {
+      const first = await Level.callCode("_play_new()");
+      if (mine !== version) return;
+      busy = false;
+      points = [[0, first]];
+      step = 0;
+      lossNow = null;
+      $("yours").textContent = $("ours").textContent = $("write-say").textContent = $("yours-steps").textContent = "";
+      $("play-card").classList.remove("locked");
+      show();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  // Train in small chunks, so that the page can show progress and stop.
+  async function play() {
+    const mine = version;
+    playing = busy = true;
+    started = performance.now();
+    startedAt = step;
+    show();
+    try {
+      while (playing && step < LAST) {
+        const next = step + CHUNK;
+        const r = await Level.callCode(`_play_steps(${CHUNK}, ${next / CHUNK}, ${next % SCORE_EVERY === 0 ? "True" : "False"})`);
+        if (mine !== version) return;
+        step = next;
+        lossNow = r.loss;
+        if (r.score != null) points.push([step, r.score]);
+        show();
+      }
+      playing = busy = false;
+      show();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  function show() {
+    const done = step >= LAST, stopping = busy && !playing, bits = points.at(-1)[1];
+    $("play").textContent = playing ? "■ Stop" : stopping ? "Stopping…" : done ? "✓ Trained" : step ? "▶ Go on" : "▶ Train 1,500 steps";
+    $("play").disabled = done || stopping;
+    $("progress").value = step;
+    const left = playing && step > startedAt ? Math.ceil((performance.now() - started) / 1000 / (step - startedAt) * (LAST - step)) : 0;
+    $("when").textContent = `Step ${count(step)}` + (lossNow ? `, loss ${lossNow.toFixed(2)}` : "") + (left ? `, about ${left} s left` : "");
+    $("say").classList.remove("bad");
+    $("say").textContent = done
+      ? `Done: ${bits.toFixed(2)} bits per character. That is a long way from 3.74, but it doesn't beat counting. Our model has 8 times more weights and had 40 times more steps, each with 4 times more places in the text. The code is the same.`
+      : !step ? "Your model has random weights, so it knows nothing. Training takes about a minute, and you can stop at any time."
+      : `Your model needs ${bits.toFixed(2)} bits per character. It started at ${points[0][1].toFixed(2)}.`;
+    drawCurve();
+  }
+
+  function drawCurve() {
+    const g = $("curve"), X = (s) => 50 + 530 * s / LAST, Y = (v) => 290 - 275 * Math.max(0, Math.min(1, (v - 1.5) / 2.5));
+    g.replaceChildren();
+    for (let v = 1.5; v <= 4; v += 0.5) {
+      mk(g, "line", { x1: 50, x2: 580, y1: Y(v), y2: Y(v), stroke: "#e2e0d8" });
+      mk(g, "text", { x: 42, y: Y(v) + 5, "text-anchor": "end", fill: "#6b6a64" }, v.toFixed(1));
+    }
+    for (const s of [0, 500, 1000, 1500]) mk(g, "text", { x: X(s), y: 310, "text-anchor": "middle", fill: "#6b6a64" }, count(s));
+    mk(g, "text", { x: 315, y: 327, "text-anchor": "middle", fill: "#6b6a64" }, "step");
+    // The two lines are close together, so one label goes above and one below.
+    mk(g, "line", { x1: 50, x2: 580, y1: Y(COUNTING), y2: Y(COUNTING), stroke: "#1b8a4b", "stroke-width": 2, "stroke-dasharray": "6 5" });
+    mk(g, "text", { x: 58, y: Y(COUNTING) - 7, fill: "#1b8a4b" }, `counting: ${COUNTING}`);
+    mk(g, "line", { x1: 50, x2: 580, y1: Y(OURS), y2: Y(OURS), stroke: "#c2410c", "stroke-width": 2, "stroke-dasharray": "2 4" });
+    mk(g, "text", { x: 58, y: Y(OURS) + 18, fill: "#c2410c" }, `our model: ${OURS}`);
+    mk(g, "polyline", { points: points.map(([s, v]) => `${X(s)},${Y(v)}`).join(" "), fill: "none", stroke: "#3d5afe", "stroke-width": 2.5, "stroke-linejoin": "round" });
+    const [s, v] = points.at(-1);
+    mk(g, "circle", { cx: X(s), cy: Y(v), r: 5, fill: "#3d5afe" });
+    mk(g, "text", { x: X(s) + (s > 1200 ? 0 : 10), y: Y(v) - 10, "text-anchor": s > 1200 ? "end" : "start", fill: "#3d5afe", "font-weight": 700 }, `yours: ${v.toFixed(2)}`);
+  }
+
+  $("play").onclick = () => {
+    if (playing) { playing = false; show(); }
+    else if (!busy) play();
+  };
+  $("again").onclick = () => restart();
+
+  $("write-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if ($("write-go").textContent === "Stop") { stopWriting(); $("write-say").textContent = "Stopped."; return; }
+    const mine = ++writing, seed = Math.floor(Math.random() * 1e9);
+    $("write-go").textContent = "Stop";
+    $("write-say").classList.remove("bad");
+    $("yours-steps").textContent = `${count(step)} steps`;
+    try {
+      const first = await Level.callCode(`encode(${JSON.stringify($("write-start").value.trim())}) or encode("Joey: Hey")`);
+      let r = { yours: first, ours: first };
+      for (let i = 1; i <= LENGTH && mine === writing; i++) {
+        const next = await Level.callCode(`_play_write(${JSON.stringify(r.yours)}, ${JSON.stringify(r.ours)}, ${seed + i})`);
+        if (mine !== writing) return;
+        r = next;
+        $("yours").textContent = r.yoursText;
+        $("ours").textContent = r.oursText;
+        $("write-say").textContent = `${i} of ${LENGTH} tokens, temperature 0.8`;
+      }
+      if (mine === writing) stopWriting();
+    } catch (err) {
+      if (mine !== writing) return;
+      stopWriting();
+      $("write-say").textContent = err.message;
+      $("write-say").classList.add("bad");
+    }
+  };
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-09/python-v1",
+    timeLimitMs: 30000,
+    packages: ["numpy"],
+    files: { "window.npz": "../../assets/tiny-gpt/window.npz", "tokens.json": "../../assets/tiny-gpt/tokens.json" },
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => unlock(),
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

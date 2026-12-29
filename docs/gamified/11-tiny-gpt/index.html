@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 11: Tiny GPT · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  pre.demo-out { min-height: 190px; height: 190px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .demo-more { margin: 10px 0 0; }
+  .demo-more a, .brief a { color: var(--accent); }
+  textarea#code { min-height: 1560px; }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief ul { margin: 0 0 8px; padding-left: 20px; }
+  .brief li { margin-bottom: 4px; }
+  .model-card { padding: 12px 18px; margin-bottom: 16px; }
+  .model-card summary { cursor: pointer; }
+  .model-card pre { margin-top: 12px; border-radius: 8px; max-height: 520px; }
+  .sizes { padding: 16px 18px; margin-top: 16px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes p, .scene .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  .scene-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .scene { padding: 16px 18px; }
+  .scene.locked .scene-body, .scene:not(.locked) .scene-locked { display: none; }
+  .scene-locked { margin: 0; color: var(--muted); }
+  .scene .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+  .scene .row label { font-weight: 600; }
+  .scene input[type=text] { flex: 1 1 260px; min-width: 0; font: 14px var(--mono); padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; }
+  .scene input[type=range] { flex: 0 1 220px; accent-color: var(--accent); }
+  #scene-out { min-height: 260px; margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 11: Tiny GPT</h1>
+  <a href="../../conventional/11-tiny-gpt/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="How the model learned">
+    <div class="demo-head">
+      <h2>How the model learned</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <pre class="demo-out" id="demo-out"></pre>
+    <p class="demo-more">This is a recording of one real training run. <a href="../../demos/training/">Go through it at your own speed →</a></p>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>Build a <strong>GPT</strong>: the kind of model behind ChatGPT, only much smaller. Training one takes too long in a browser, so we did that part. We trained it once, for five and a half minutes on a laptop, on the <em>Friends</em> transcripts. What it learned is 1,057,536 numbers, its <strong>weights</strong>. The program that uses them is yours, and it has five bugs.</p>
+      <p>You know most of it from <a href="../10-attention/">Level 10</a>. New are <strong>four blocks</strong> instead of one, <code>layer_norm</code> between them, and <code>generate</code>, which writes the text.</p>
+      <p>The text goes through the model like this:</p>
+      <ul>
+        <li><strong>Tokens become vectors.</strong> Every token is 128 numbers, and its position in the text is added to them. The tokens are those of <a href="../08-bpe/">Level 08</a>, pieces of text with their spaces: <code>Joey: Hey, how you</code> is <code>Joey</code> <code>:</code> <code>&nbsp;Hey</code> <code>,</code> <code>&nbsp;how</code> <code>&nbsp;you</code>.</li>
+        <li><strong>Attention: tokens look at earlier tokens</strong> and take in what is useful there. This is how <code>&nbsp;you</code> finds out that it follows <code>&nbsp;how</code>.</li>
+        <li><strong>Feed forward: every token works on its own numbers</strong>, using what it has just taken in.</li>
+        <li><strong>The last two steps repeat</strong>, four times in all, with different weights each time. Then every token has a guess about what comes next.</li>
+      </ul>
+      <details>
+        <summary>How does attention work?</summary>
+        <p>Every token makes three short vectors from its own numbers:</p>
+        <ul>
+          <li>a <strong>query</strong> <code>q</code>: what am I looking for?</li>
+          <li>a <strong>key</strong> <code>k</code>: what do I have to offer?</li>
+          <li>a <strong>value</strong> <code>v</code>: what do I hand over?</li>
+        </ul>
+        <p>If one token's query fits another token's key, their score is high. <code>softmax</code> turns a token's scores into shares that add up to 1. The token then takes in that mix of the values.</p>
+        <p>A token must not look at <strong>later</strong> tokens, because those are what the model has to guess. Their scores become minus infinity, so their share is 0.</p>
+        <p>All of this happens four times side by side, with 32 numbers each. These are the four <strong>heads</strong>, and each can look for something else.</p>
+      </details>
+      <details>
+        <summary>What do layer_norm and "adding" do?</summary>
+        <p><code>layer_norm</code> brings the numbers of <strong>each token</strong> to the same scale: average 0 and spread 1, then a learned scale and shift. Without it, the numbers would grow out of hand from layer to layer.</p>
+        <p>Each step <strong>adds</strong> its result to the token's numbers instead of replacing them. So nothing learned earlier is lost, and each layer only has to contribute what is new.</p>
+      </details>
+      <p>Fix the bugs until all five checks turn green. <strong>Then your own GPT writes a scene from any start you like.</strong></p>
+      <p class="credit">One run takes about 10 seconds, most of it for the score. Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <details class="card model-card">
+      <summary><strong>🔒 Given: the weights and the tokens.</strong> This has already run. Open to see how it works.</summary>
+      <pre id="model-code"></pre>
+    </details>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python, the weights and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! You built a GPT, and it beats counting. <a href="#your-scene">Let it write a scene ↓</a></div>
+    </div>
+
+    <div class="card output">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>How big is it?</h2>
+      <table>
+        <thead><tr><th>Model</th><th>Layers</th><th>Numbers per token</th><th>Weights</th></tr></thead>
+        <tbody>
+          <tr class="ours"><td>Yours</td><td>4</td><td>128</td><td>1 million</td></tr>
+          <tr><td>GPT-2 small (2019)</td><td>12</td><td>768</td><td>124 million</td></tr>
+          <tr><td>GPT-3 175B (2020)</td><td>96</td><td>12,288</td><td>175 billion</td></tr>
+        </tbody>
+      </table>
+      <p>The main steps are the same in all three. Bigger models also learn from far more text, and chat models get more training after that to answer questions.</p>
+    </div>
+  </section>
+</main>
+
+<div class="scene-wrap" id="your-scene">
+  <section class="card scene locked" id="scene">
+    <h2>Your scene</h2>
+    <p class="scene-locked">🔒 Pass all five checks to unlock this. Your own code will write the scene.</p>
+    <div class="scene-body">
+      <form class="row" id="scene-form"><label for="scene-start">Start</label><input type="text" id="scene-start" value="Monica: I can't believe" maxlength="200" spellcheck="false" autocomplete="off"><button class="primary" id="scene-go">Write 200 tokens</button></form>
+      <div class="row"><label for="temp" id="temp-label"></label><input type="range" id="temp" min="0" max="1.5" step="0.1" value="0.8"></div>
+      <pre id="scene-out"></pre>
+      <p class="note" id="scene-say" role="status">Each token is one call of your generate function.</p>
+      <p class="note">The model only continues text in the style of the transcripts. It has no plan for the scene and doesn't know what is true.</p>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="model"># Given: runs once, before your program.
+import json
+import re
+import numpy as np
+
+# The weights: a dictionary of tables, by name.
+#   W["tokens"]     2000 x 128   the vector of every token
+#   W["positions"]    64 x 128   a vector for every position
+#   W["0.q"], ...                the tables of layer 0, then 1, 2 and 3
+W = {name: table.astype(np.float32) for name, table in np.load("tiny-gpt.npz").items()}
+LAYERS, HEADS, CONTEXT = 4, 4, 64
+
+# The tokens of Level 08: 94 characters, then 1,906 joins.
+with open("tokens.json") as f:
+    saved = json.load(f)
+vocab = list(saved["chars"]) + [a + b for a, b in saved["merges"]]
+token_id = {token: i for i, token in enumerate(vocab)}
+rank = {tuple(pair): i for i, pair in enumerate(saved["merges"])}
+
+# Text -> token IDs. Start with characters and keep joining the best pair.
+def encode(text):
+    ids = []
+    for piece in re.findall(r" ?\w+| ?[^\w\s]+|\s", text):
+        parts = list(piece)
+        while len(parts) > 1:
+            pairs = list(zip(parts, parts[1:]))
+            best = min(pairs, key=lambda pair: rank.get(pair, len(vocab)))
+            if best not in rank:
+                break
+            i = pairs.index(best)
+            parts[i:i + 2] = [best[0] + best[1]]
+        ids += [token_id[p] for p in parts if p in token_id]   # skip unknown characters
+    return ids
+
+# Token IDs -> text.
+def decode(ids):
+    return "".join(vocab[i] for i in ids)
+
+# Any numbers -> probabilities that add up to 1.
+def softmax(x):
+    e = np.exp(x - x.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+</script>
+
+<script type="text/plain" id="starter"># Level 11: Tiny GPT
+# Given: W, LAYERS, HEADS, CONTEXT, vocab, encode, decode and softmax.
+# Below, T is the number of tokens. x has one row of 128 numbers per token.
+import numpy as np
+
+# Multiply by a table of weights, then add a row of weights.
+def linear(x, name):
+    return x @ W[name] + W[name + ".add"]
+
+# 1. Normalise. Bring the numbers of every token to average 0 and
+#    spread 1, then use the learned scale and shift.
+def layer_norm(x, name):
+    mean = x.mean(axis=0, keepdims=True)
+    std = np.sqrt(x.var(axis=-1, keepdims=True) + 1e-5)
+    return (x - mean) / std * W[name + ".scale"] + W[name + ".shift"]
+
+# Split the 128 numbers of every token into 4 heads with 32 each.
+def heads(x):
+    return x.reshape(len(x), HEADS, -1).transpose(1, 0, 2)
+
+# 2. Look. How much does every token look at every other token?
+#    look(x, i)[h, a, b] is how much token a looks at token b in head h.
+#    Tokens must not see the future.
+def look(x, i):
+    T = len(x)
+    q = heads(linear(x, f"{i}.q"))   # what each token looks for
+    k = heads(linear(x, f"{i}.k"))   # what each token offers
+    scores = q @ k.transpose(0, 2, 1) / np.sqrt(q.shape[-1])
+    hidden = np.tril(np.ones((T, T), dtype=bool), -1)
+    scores[:, hidden] = -np.inf
+    return softmax(scores)
+
+# Every token takes in a mix of the values of the tokens it looks at.
+def attention(x, i):
+    v = heads(linear(x, f"{i}.v"))   # what each token hands over
+    mixed = look(x, i) @ v
+    mixed = mixed.transpose(1, 0, 2).reshape(len(x), -1)   # join the heads
+    return linear(mixed, f"{i}.mix")
+
+# 3. Feed forward. Every token by itself: up to 512 numbers, set the
+#    negative ones to 0, and back down to 128.
+def feed_forward(x, i):
+    x = linear(x, f"{i}.up")
+    return linear(x, f"{i}.down")
+
+# 4. Predict. Returns one row per token: the probability of each of
+#    the 2,000 tokens to come next.
+def forward(ids):
+    x = W["tokens"][ids] + W["positions"][:len(ids)]
+    for i in range(LAYERS):
+        x = attention(layer_norm(x, f"{i}.norm1"), i)
+        x = x + feed_forward(layer_norm(x, f"{i}.norm2"), i)
+    x = layer_norm(x, "end")
+    return softmax(x @ W["tokens"].T)   # whose vector fits best?
+
+# 5. Write. Add n tokens to the start, one at a time.
+#    Low temperature: safe and dull. High temperature: wild.
+def generate(start, n, temperature=0.8, seed=1):
+    random = np.random.default_rng(seed)
+    ids = encode(start)
+    for _ in range(n):
+        p = forward(ids[-CONTEXT:])[-1].astype(float)
+        if temperature == 0:
+            ids.append(int(p.argmax()))
+        else:
+            p = p ** temperature
+            ids.append(int(random.choice(len(p), p=p / p.sum())))
+    return decode(ids)
+</script>
+
+<script type="text/plain" id="output-code">def show(numbers):
+    return " ".join(f"{v:.3f}" for v in numbers)
+
+ids = encode("Joey: Hey, how you")
+print("tokens:", [vocab[i] for i in ids])
+x = layer_norm(W["tokens"][ids] + W["positions"][:len(ids)], "0.norm1")
+print(f"first token after layer_norm adds up to: {x[0].sum():.2f}")
+print("last token looks at:", show(look(x, 0)[0, -1]))
+print("first token looks at:", show(look(x, 0)[0, 0]))
+print("feed_forward, first token:", show(feed_forward(x, 0)[0, :3]))
+p = forward(ids)[-1]
+print("next token:", [(vocab[i], round(float(p[i]), 3)) for i in np.argsort(-p)[:3]])
+
+# How many bits per character does the model need for 10,000 characters it has
+# never seen? Every token gets at least 32 tokens of context, if there are any.
+test = encode(text[4419277:4429277])
+bits = 0
+for start in range(0, len(test) - 1, 32):
+    first = max(0, start - 32)
+    window = test[first:start + 33]
+    p = forward(window[:-1])
+    for j in range(start - first, len(window) - 1):
+        bits -= np.log2(p[j, window[j + 1]])
+print(f"score: {bits / 10000:.3f} bits per character (counting: 1.787)")
+
+print("temperature 0:", repr(generate("Joey:", 25, temperature=0)))
+print("temperature 0.05:", repr(generate("Joey:", 25, temperature=0.05)))
+print("temperature 0.8:", repr(generate("Joey:", 25)))
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=5"></script>
+<script>
+// The recorded training run: what the model wrote at ten moments.
+(async () => {
+  const out = document.getElementById("demo-out"), caption = document.getElementById("demo-caption");
+  let shots;
+  try {
+    const r = await fetch("../../assets/tiny-gpt/replay.json");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    shots = (await r.json()).snapshots;
+  } catch (e) { caption.textContent = "Could not load the recording: " + e.message; return; }
+  Level.demo(async ({ sleep, caption, reduced }) => {
+    for (const s of shots.filter((s) => [0, 100, 400, 1500, 5000].includes(s.step))) {
+      caption(s.step ? `After ${s.step.toLocaleString("en")} training steps (${Math.round(s.seconds)} seconds)` : "Before training: the weights are random");
+      if (reduced) out.textContent = s.text;
+      else for (let i = 5; i <= s.text.length; i += 5) { out.textContent = s.text.slice(0, i); await sleep(30); }
+      await sleep(1800);
+    }
+    caption("After 5,000 steps (5½ minutes). These are the weights you will use.");
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  // Small rounding differences between computers are fine.
+  const near = (got, want) => Array.isArray(got) && got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < .003);
+  const list = (v) => Array.isArray(v) ? v.join(", ") : nothing;
+  const GREEDY = "Joey: (entering) Hey!\nChandler: Hey!\nJoey: Hey!\nChandler: Hey!\nJoey: Hey!";
+
+  const checks = [
+    {
+      q: "After layer_norm, what do the 128 numbers of the first token add up to?",
+      got: (r) => r.total ?? nothing,
+      pass: (r) => Math.abs(r.total - -0.67) < .02,
+      hint: "Every token must be brought to the same scale by itself, using its own 128 numbers. x has one row per token. mean and std must work in the same direction: compare their axis.",
+    },
+    {
+      q: "How much does the last token, ' you', look at each of the six tokens? And the first token?",
+      got: (r) => `last: ${list(r.last)}; first: ${list(r.first)}`,
+      pass: (r) => near(r.last, [0.140, 0.028, 0.514, 0.043, 0.208, 0.066]) && near(r.first, [1, 0, 0, 0, 0, 0]),
+      hint: "The first token has nothing before it, so it can only look at itself: 1.000. np.tril(table, -1) keeps the part below the diagonal, the earlier tokens. np.triu(table, 1) keeps the part above it. Which part is the future?",
+    },
+    {
+      q: "What are the first three numbers that feed_forward gives for the first token?",
+      got: (r) => list(r.feed),
+      pass: (r) => near(r.feed, [0.341, 0.559, 0.357]),
+      hint: "Between its two steps, feed_forward must turn every negative number into 0. Without that, two linear steps in a row can do no more than one. np.maximum(0, a) does it for a whole table.",
+    },
+    {
+      q: "What comes after 'Joey: Hey, how you', and how well does the model predict unseen text?",
+      got: (r) => `${r.next || nothing}; ${r.score ?? nothing} bits per character`,
+      pass: (r) => near(r.nextP, [0.280, 0.236, 0.140]) && r.nextT?.join() === " do, doing, guys" && Math.abs(r.score - 1.569) < .005,
+      hint: "Each step should add its result to x, so nothing learned earlier is lost. Compare the two lines inside the loop of forward. The score is the average number of bits the model needs per character, and lower is better.",
+    },
+    {
+      q: "What does the model write after 'Joey:' at temperature 0 and at 0.05?",
+      got: (r) => `0: ${JSON.stringify(r.greedy ?? nothing)}; 0.05: ${JSON.stringify(r.cold ?? nothing)}`,
+      pass: (r) => r.greedy === GREEDY && r.cold === GREEDY,
+      hint: "A temperature close to 0 must give almost the same text as 0: always the most likely token. As in Level 03, a low temperature must make big probabilities win more clearly. Is p raised to a high power or to a low one when the temperature is 0.05?",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    { bad: "x.mean(axis=0, keepdims=True)", good: "x.mean(axis=-1, keepdims=True)",
+      why: "Take the average of each token's own numbers. axis=0 averaged over all the tokens instead." },
+    { bad: "np.tril(np.ones((T, T), dtype=bool), -1)", good: "np.triu(np.ones((T, T), dtype=bool), 1)",
+      why: "Hide the later tokens, above the diagonal. The code hid the earlier ones, so every token looked into the future." },
+    { bad: 'x = linear(x, f"{i}.up")', good: 'x = np.maximum(0, linear(x, f"{i}.up"))',
+      why: "Turn negative numbers into 0 between the two steps." },
+    { bad: "x = attention(", good: "x = x + attention(",
+      why: "Add what attention found to the token's numbers. The code threw the old numbers away." },
+    { bad: "p = p ** temperature", good: "p = p ** (1 / temperature)",
+      why: "Raise to the power 1 / temperature, so that a low temperature favours the most likely tokens." },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    r = {}
+    def numbers(s):
+        try:
+            v = [float(x) for x in s.split()]
+        except ValueError:
+            return None
+        return v if all(x == x and abs(x) != float("inf") for x in v) else None
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label == "first token after layer_norm adds up to":
+            r["total"] = (numbers(value) or [None])[0]
+        elif label in ("last token looks at", "first token looks at", "feed_forward, first token"):
+            r[{"l": "last", "f": "first"}[label[0]] if "looks" in label else "feed"] = numbers(value)
+        elif label == "next token":
+            pairs = literal(value)
+            r["next"] = ", ".join(f"{t!r} {p:.3f}" for t, p in pairs)
+            r["nextT"], r["nextP"] = [t for t, _ in pairs], numbers(" ".join(str(p) for _, p in pairs))
+        elif label == "score":
+            r["score"] = (numbers(value.split()[0]) or [None])[0]
+        elif label in ("temperature 0", "temperature 0.05"):
+            r["greedy" if label == "temperature 0" else "cold"] = literal(value)
+    return r
+`;
+
+  // ---------- Your scene, written by the learner's own code ----------
+
+  const $ = (id) => document.getElementById(id), LENGTH = 200;
+  let version = 0;   // changes to stop the writing
+
+  function stop() { version++; $("scene-go").textContent = `Write ${LENGTH} tokens`; }
+  function lock() { stop(); $("scene").classList.add("locked"); }
+  const temperature = () => +$("temp").value;
+  const label = () => { $("temp-label").textContent = `Temperature ${temperature().toFixed(1)}`; };
+  $("temp").oninput = label; label();
+
+  $("scene-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if ($("scene-go").textContent === "Stop") { $("scene-say").textContent = "Stopped."; return stop(); }
+    const mine = ++version, seed = Math.floor(Math.random() * 1e9), out = $("scene-out"), started = performance.now();
+    $("scene-go").textContent = "Stop";
+    let text = $("scene-start").value.trim();
+    out.textContent = text;
+    try {
+      for (let i = 0; i < LENGTH; i++) {
+        text = await Level.callCode(`generate(decode(encode(${JSON.stringify(text)})) or "Joey:", 1, ${temperature()}, ${seed + i})`);
+        if (mine !== version) return;
+        out.textContent = text;
+        $("scene-say").textContent = `${i + 1} of ${LENGTH} tokens`;
+      }
+      $("scene-say").textContent = `${LENGTH} tokens in ${((performance.now() - started) / 1000).toFixed(1)} seconds, one call of your generate function for each.`;
+    } catch (err) {
+      if (mine !== version) return;
+      $("scene-say").textContent = err.message;
+    }
+    stop();
+  };
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-11/python-v1",
+    timeLimitMs: 60000,
+    packages: ["numpy"],
+    files: { "tiny-gpt.npz": "../../assets/tiny-gpt/tiny-gpt.npz", "tokens.json": "../../assets/tiny-gpt/tokens.json" },
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => $("scene").classList.remove("locked"),
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

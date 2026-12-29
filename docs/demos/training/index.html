@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch a GPT learn · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<style>
+  .card { padding: 16px 18px; margin-bottom: 16px; }
+  .intro { max-width: 1400px; margin: 0 auto; padding: 20px 24px 0; }
+  .intro p { margin: 0 0 8px; max-width: 80ch; }
+  main { align-items: start; }
+  .ctl { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 8px; }
+  .ctl input { flex: 1 1 220px; accent-color: var(--accent); }
+  #when { margin: 0 0 10px; font-weight: 600; }
+  #text { min-height: 270px; margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--code-bg); color: var(--code-ink); font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #say { min-height: 4.5em; margin: 10px 0 0; }
+  #chart { display: block; width: 100%; font: 13px system-ui, sans-serif; }
+  .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <a href="../../">← LLM the Hard Way</a>
+  <h1>Watch a GPT learn</h1>
+  <a href="../../gamified/11-tiny-gpt/">Level 11</a>
+  <a href="../../conventional/11-tiny-gpt/">Exercise 11</a>
+</header>
+<div class="intro">
+  <p>A new GPT starts with random weights. In every training step it guesses the next tokens in some passages of the <em>Friends</em> transcripts, and then all its weights are changed a little so that the right tokens become more likely. The program itself never changes.</p>
+  <p><strong>This is a recording.</strong> We trained the model once, for 5,000 steps on a laptop, and stopped ten times to let it write. It always started with <code>Joey:</code>. The last stop is the model you use in Exercise 11.</p>
+</div>
+<main>
+  <section class="card">
+    <h2>What it writes</h2>
+    <div class="ctl"><button id="prev">← Back</button><input type="range" id="at" min="0" max="9" value="0" aria-label="Moment in the training"><button id="next" class="primary">Next →</button></div>
+    <p id="when" role="status">Loading the recording…</p>
+    <pre id="text"></pre>
+    <p id="say"></p>
+  </section>
+  <section class="card">
+    <h2>How well it predicts</h2>
+    <svg id="chart" viewBox="0 0 520 330" role="img" aria-label="Bits per character falling from 3.73 to 1.60 during training, passing the counting model's 1.91 between steps 200 and 400"></svg>
+    <p class="note">Bits per character on text that the model never trains on. Lower is better. The dashed line is the counting model from Exercise 04 with 2 tokens of context, scored on the same text. It also has to pay here for spaces and for spelling unknown words, as the GPT does, so its number differs from the one in Exercise 11, where the test text is another one.</p>
+    <p class="note">The points are spread evenly, although the steps between them get longer: most of the progress comes early.</p>
+  </section>
+</main>
+<script>
+(async () => {
+  const $ = (id) => document.getElementById(id), COUNTING = 1.91;
+  const SAY = {
+    0: "Random weights, so every token is about equally likely. Some of it still looks like words, but only because the tokens themselves are pieces of words.",
+    50: "It has found out which tokens are common: punctuation and short words. The order still means nothing.",
+    100: "Names with a colon start to appear on new lines. It has noticed what a script looks like.",
+    200: "Short phrases fit together, and there are stage directions in brackets.",
+    400: "It now predicts better than counting. This time it writes the names in capitals, as some of the transcripts do.",
+    800: "Speakers take turns, and most sentences have a shape.",
+    1500: "Whole sentences work. It uses scene headings and even a commercial break.",
+    2500: "The score improves more slowly now. Each further gain takes many more steps.",
+    3500: "The replies sound like Friends, but they still don't make a story.",
+    5000: "The finished model. It has learned the style very well. What the scene is about, it doesn't know.",
+  };
+  let shots, i = 0;
+  try {
+    const r = await fetch("../../assets/tiny-gpt/replay.json");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    shots = (await r.json()).snapshots;
+  } catch (e) { $("when").textContent = "Could not load the recording: " + e.message; return; }
+  const NS = "http://www.w3.org/2000/svg", X = (k) => 52 + k * 49, Y = (v) => 285 - (v - 1.4) * 110;
+  const mk = (tag, at, text) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text != null) e.textContent = text; $("chart").append(e); return e; };
+  function show(k) {
+    i = Math.max(0, Math.min(shots.length - 1, k));
+    const s = shots[i];
+    $("at").value = i; $("prev").disabled = !i; $("next").disabled = i === shots.length - 1;
+    $("when").textContent = s.step ? `Step ${s.step.toLocaleString("en")}, after ${Math.round(s.seconds)} seconds` : "Step 0, before training";
+    $("text").textContent = s.text; $("say").textContent = SAY[s.step] ?? "";
+    $("chart").replaceChildren();
+    for (const v of [1.5, 2, 2.5, 3, 3.5]) { mk("line", { x1: 40, x2: 510, y1: Y(v), y2: Y(v), stroke: "#e2e0d8" }); mk("text", { x: 34, y: Y(v) + 4, "text-anchor": "end", fill: "#6b6a64" }, v.toFixed(1)); }
+    mk("line", { x1: 40, x2: 510, y1: Y(COUNTING), y2: Y(COUNTING), stroke: "#6b6a64", "stroke-width": 1.5, "stroke-dasharray": "5 4" });
+    mk("text", { x: 508, y: Y(COUNTING) - 7, "text-anchor": "end", fill: "#6b6a64" }, "counting: 1.91");
+    mk("polyline", { points: shots.map((q, k) => `${X(k)},${Y(q.val_bits_per_char)}`).join(" "), fill: "none", stroke: "#3d5afe", "stroke-width": 2 });
+    shots.forEach((q, k) => {
+      const c = mk("circle", { cx: X(k), cy: Y(q.val_bits_per_char), r: k === i ? 8 : 5, fill: k === i ? "#3d5afe" : "#fff", stroke: "#3d5afe", "stroke-width": 2, style: "cursor:pointer" });
+      c.onclick = () => show(k);
+      mk("text", { x: X(k), y: 308, "text-anchor": "middle", fill: k === i ? "#1d1d1b" : "#6b6a64", "font-weight": k === i ? 700 : 400 }, q.step);
+    });
+    mk("text", { x: X(i) + (i < 7 ? 12 : 0), y: Y(s.val_bits_per_char) + (i < 7 ? -8 : 24), "text-anchor": i < 7 ? "start" : "middle", fill: "#1d1d1b", "font-weight": 700 }, s.val_bits_per_char.toFixed(2));
+    mk("text", { x: 275, y: 326, "text-anchor": "middle", fill: "#6b6a64" }, "training step");
+  }
+  $("at").oninput = () => show(+$("at").value);
+  $("prev").onclick = () => show(i - 1); $("next").onclick = () => show(i + 1);
+  show(0);
+})();
+</script>
+</body>
+</html>

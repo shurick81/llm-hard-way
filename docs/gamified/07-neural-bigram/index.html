@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 07: Neural Bigram · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Goal animation stage */
+  #demo-map { display: block; width: 100%; max-height: 320px; font: 15px system-ui, sans-serif; }
+
+  textarea#code { min-height: 1720px; }
+  .win code { background: none; color: inherit; padding: 0; }
+  .brief a, .play-card a { color: var(--accent); }
+  .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
+  .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  .brief details p { margin: 8px 0; }
+  .brief details pre { margin: 8px 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; }
+  .brief ul, .brief ol { margin: 0 0 8px; padding-left: 22px; }
+  .sizes { padding: 16px 18px; }
+  .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes tr.ours td { font-weight: 700; color: var(--accent); }
+  .sizes thead th { border: 0; color: var(--muted); }
+  .sizes p, .play-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* The training panel */
+  .play-wrap { max-width: 1400px; margin: 0 auto; padding: 0 24px 32px; scroll-margin-top: 16px; }
+  .play-card { padding: 16px 18px; }
+  .play-card.locked .play-body { display: none; }
+  .play-card:not(.locked) .play-locked { display: none; }
+  .play-locked { margin: 0; color: var(--muted); }
+  .play-card .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .play-card .row label { font-weight: 600; }
+  .play-card input[type=text] { width: 8em; font: 14px var(--mono); padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; }
+  .play-card progress { flex: 1 1 160px; min-width: 0; max-width: 320px; accent-color: var(--accent); }
+  .play-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+  @media (max-width: 1000px) { .play-grid { grid-template-columns: minmax(0, 1fr); } }
+  .play-card h3 { font-size: 14px; margin: 14px 0 6px; }
+  .play-grid svg { display: block; width: 100%; font: 15px system-ui, sans-serif; }
+  .play-grid .msg { min-height: 1.4em; font-size: 14px; color: var(--bad); }
+  #say { min-height: 3em; margin: 4px 0 0; }
+  #say.bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 07: Neural Bigram</h1>
+  <a href="../../conventional/07-neural-bigram/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 5 checks</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="The idea">
+    <div class="demo-head">
+      <h2>The idea</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <svg id="demo-map" viewBox="0 0 1000 320" role="img" aria-label="Words on a map. They start mixed up. During training, names, numbers, rooms and verbs move into separate groups."></svg>
+  </section>
+</div>
+
+<main id="main">
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>In Level 06 your program learned what comes after <strong>one</strong> word, <code>How</code>. Now it learns what comes after <strong>every</strong> word, and you build your first small <strong>neural network</strong>.</p>
+      <p>There is a catch. The model may not keep a big table with every pair of words. Each word gets only <strong>32 numbers</strong>, and the model must work out its predictions from those:</p>
+      <ol>
+        <li><strong>Look up</strong> the word's 32 numbers in a table called <code>E</code>.</li>
+        <li><strong>Score</strong> every possible next word, using a second table called <code>U</code>.</li>
+        <li><strong>Softmax</strong> turns the scores into probabilities, as in Level 06.</li>
+      </ol>
+      <p>Both tables start as random numbers, so at first the model knows nothing. Then it trains with the loop you already know: <strong>guess, measure, move</strong>.</p>
+      <details>
+        <summary>Show me the three steps with small numbers</summary>
+        <p>Imagine only 2 numbers per word, and only 3 possible next words:</p>
+        <pre>1. look up   Monica = [2, 1]
+
+2. score     is   has [1, 1]    2×1 + 1×1    =  3
+             do   has [0, -1]   2×0 + 1×(-1) = -1
+             the  has [1, -2]   2×1 + 1×(-2) =  0
+
+3. softmax   is 0.94   do 0.02   the 0.05</pre>
+        <p>That is all a prediction is: multiply, add, softmax. (The three shares are rounded.) <code>E @ U</code> does steps 1 and 2 for all words at once: <code>@</code> means "multiply and add up like this, for every row and column".</p>
+      </details>
+      <details>
+        <summary>Why so few numbers?</summary>
+        <p>With 32 numbers each, the words can't all be remembered separately. Words that are followed by similar words end up with similar numbers. So the model has to discover which words are alike, and nobody tells it.</p>
+      </details>
+      <details>
+        <summary>What are &lt;unk&gt; and the test text?</summary>
+        <p>We keep the 1,000 most frequent tokens. Every other token becomes <code>&lt;unk&gt;</code>, for "unknown". That is about 1 token in 10.</p>
+        <p>As in Level 04, the model learns from the first 90% of the text. The last 10% is the <strong>test text</strong>, which it never learns from. <strong>Perplexity</strong> on it says between how many equally likely tokens the model is torn. Lower is better.</p>
+      </details>
+      <p>The program below has five steps, and each has one bug. Fix them until all five checks turn green. <strong>Then you can train your own network under the code, and watch it find out who Monica's friends are.</strong></p>
+      <p>A run trains for 100 steps and takes about 10 seconds.</p>
+      <p class="credit">Dataset: <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">the transcripts of every <em>Friends</em> episode</a>, from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! You repaired a neural network. <a href="#training">Now train it yourself ↓</a> But our words have a problem: <code>&lt;unk&gt;</code> hides 10% of the text. Solve it in <a href="../08-bpe/">Level 08: Tokens from Pieces</a>.</div>
+    </div>
+
+    <div class="card output" style="margin-bottom:16px">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+
+    <div class="card sizes">
+      <h2>How many numbers does the model need?</h2>
+      <table>
+        <thead><tr><th>Model</th><th>Numbers</th></tr></thead>
+        <tbody>
+          <tr><td>Counted table, every pair of tokens</td><td>1,002,001</td></tr>
+          <tr class="ours"><td>Yours: <code>E</code> and <code>U</code></td><td>64,064</td></tr>
+          <tr><td><a href="../11-tiny-gpt/">Tiny GPT, Level 11</a></td><td>1,057,536</td></tr>
+        </tbody>
+      </table>
+      <p>Tiny GPT also begins by looking up a list of numbers for each token, and ends with scores and softmax. What comes in between lets it use more than one token of context.</p>
+    </div>
+  </section>
+</main>
+
+<div class="play-wrap" id="training">
+  <section class="card play-card locked" id="play-card">
+    <h2>Train it yourself</h2>
+    <p class="play-locked">🔒 Pass all five checks to unlock this panel. It trains with your own code.</p>
+    <div class="play-body">
+      <div class="row"><button class="primary" id="play">▶ Train</button><button id="again">Start again</button><progress id="progress" max="1500" value="100" aria-label="Training steps done"></progress><strong id="when"></strong></div>
+      <p id="say" role="status"></p>
+      <div class="play-grid">
+        <div>
+          <h3>Perplexity on the test text</h3>
+          <svg id="curve" viewBox="0 0 600 336" role="img" aria-label="Test perplexity during training, with a line at the counted model"></svg>
+          <p class="note">Lower is better. Dashed line: the counted model.</p>
+        </div>
+        <div>
+          <h3>Which words are most similar?</h3>
+          <form class="row" id="near-form"><label for="near-word">Closest to</label><input type="text" id="near-word" value="Monica" spellcheck="false" autocapitalize="off" autocomplete="off"><button>Show</button></form>
+          <div class="msg" id="near-msg" role="status"></div>
+          <svg id="near" viewBox="0 0 460 180" role="img" aria-label="The five most similar words"></svg>
+          <p class="note">1 means the same direction, 0 means nothing in common.</p>
+        </div>
+        <div>
+          <h3>What comes next?</h3>
+          <form class="row" id="after-form"><label for="after-word">After</label><input type="text" id="after-word" value="How" spellcheck="false" autocapitalize="off" autocomplete="off"><button>Show</button></form>
+          <div class="msg" id="after-msg" role="status"></div>
+          <svg id="after" viewBox="0 0 460 180" role="img" aria-label="The five most likely next tokens, with a mark at each counted share"></svg>
+          <p class="note">Blue bar: what the model believes now. Black mark: the counted share in the training text.</p>
+        </div>
+      </div>
+      <p class="note"><strong>Try this:</strong> while it trains, look at the words closest to <code>two</code>, <code>coffee</code> or <code>Monday</code>. Any of the 1,000 most frequent tokens works.</p>
+    </div>
+  </section>
+</div>
+
+<script type="text/plain" id="starter"># Level 07: Every word gets 32 numbers
+# `text` holds the whole Friends transcripts file.
+import re
+from collections import Counter
+import numpy as np
+
+tokens = re.findall(r"\w+|[^\w\s]", text)
+
+# The 1,000 most frequent tokens, as in Level 05. All the others
+# become one extra token, <unk> ("unknown"), number 1000.
+freq = Counter(tokens)
+vocab = sorted(freq, key=lambda w: (-freq[w], w))[:1000] + ["<unk>"]
+idx = {w: i for i, w in enumerate(vocab)}
+V = len(vocab)
+ids = np.array([idx.get(w, V - 1) for w in tokens])
+
+# 1. The real answer, by counting. C[a, b] must say how often
+#    token b comes right AFTER token a.
+def pair_counts(seq):
+    first, second = seq[:-1], seq[1:]       # neighbours in the text
+    C = np.zeros((V, V))
+    np.add.at(C, (second, first), 1)        # add 1 for every pair
+    return C
+
+cut = int(len(ids) * 0.9)
+C = pair_counts(ids[:cut])                  # 90% to learn from
+C_test = pair_counts(ids[cut - 1:])         # 10% to test on
+N = C.sum()
+
+# 2. The model: two tables of small random numbers.
+#    E: one row per word, its d numbers. U: turns them into scores.
+#    The seed makes the "random" numbers the same every time,
+#    if we also draw them in the same order: first E, then U.
+def start(d=32, seed=0):
+    rng = np.random.default_rng(seed)
+    U = rng.normal(0, 0.1, (d, V))
+    E = rng.normal(0, 0.1, (V, d))
+    return E, U
+
+# Softmax, as in Level 06, for every row at once.
+def softmax(Z):
+    e = np.exp(Z - Z.max(axis=1, keepdims=True))
+    return e / e.sum(axis=1, keepdims=True)
+
+# Row a: how likely is each token after token a?
+def predict(E, U):
+    return softmax(E @ U)
+
+# The average surprise over all pairs, as in Level 06.
+def loss(E, U, counts=C):
+    seen = counts > 0
+    P = predict(E, U)
+    return float(-(counts[seen] * np.log(P[seen])).sum() / counts.sum())
+
+# 3. Which way is uphill? Predicted minus real, for every pair.
+#    The loss is an average over N pairs, so its gradient is too.
+def gradients(E, U):
+    predicted = predict(E, U) * C.sum(axis=1, keepdims=True)
+    D = predicted - C
+    return D @ U.T, E.T @ D                 # one for E, one for U
+
+# 4. Train: move BOTH tables a little downhill, again and again.
+def train(E, U, steps, lr=10):
+    for _ in range(steps):
+        dE, dU = gradients(E, U)
+        E = E - lr * dE
+    return E, U
+
+# 5. The k words whose rows in E point in the most similar
+#    direction, as in Level 05. Only the direction should count,
+#    so every row must first get length 1.
+def neighbours(E, word, k=5):
+    X = E
+    similarity = X @ X[idx[word]]
+    others = [w for w in vocab if w != word]
+    others.sort(key=lambda w: (-similarity[idx[w]], w))
+    return [(w, float(similarity[idx[w]])) for w in others[:k]]
+</script>
+
+<script type="text/plain" id="output-code">def number(x):
+    return f"{int(x):,}"
+
+print("training pairs:", number(N), "in total,", number((C > 0).sum()), "different")
+print("`do` after `How`:", number(C[idx["How"], idx["do"]]), "times")
+
+# The counted bigram model: the score to compare with.
+unigram = (C.sum(axis=0) + 1) / (N + V)
+counted = 0.95 * C / C.sum(axis=1, keepdims=True) + 0.05 * unigram
+seen = C_test > 0
+surprise = -(C_test[seen] * np.log(counted[seen])).sum() / C_test.sum()
+print(f"counted model, test perplexity: {np.exp(surprise):.2f}")
+
+E, U = start()
+print("first numbers of E:", ", ".join(f"{x:.6f}" for x in E[0, :3]))
+print(f"loss before training: {loss(E, U):.4f}")
+
+# Nudge one number in a table up and down, as in Level 06.
+def measured(table, row, column, eps=1e-5):
+    old = table[row, column]
+    table[row, column] = old + eps
+    up = loss(E, U)
+    table[row, column] = old - eps
+    down = loss(E, U)
+    table[row, column] = old
+    return (up - down) / (2 * eps)
+
+dE, dU = gradients(E, U)
+how, do = idx["How"], idx["do"]
+print(f"gradient in E: formula {dE[how, 0]:.4e}, measured {measured(E, how, 0):.4e}")
+print(f"gradient in U: formula {dU[0, do]:.4e}, measured {measured(U, 0, do):.4e}")
+
+with np.errstate(all="ignore"):     # no warnings if the numbers explode
+    E, U = train(E, U, 100)
+    print(f"loss after 100 steps: {loss(E, U):.4f}")
+    print(f"test perplexity after 100 steps: {np.exp(loss(E, U, C_test)):.2f}")
+    print("closest to Monica:", ", ".join(f"{w} {s:.3f}" for w, s in neighbours(E, "Monica")))
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=4"></script>
+<script>
+// Adds an SVG element to a parent.
+const mk = (parent, tag, at, text) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in at) e.setAttribute(k, at[k]);
+  if (text != null) e.textContent = text;
+  parent.append(e);
+  return e;
+};
+
+// The goal animation: the real vectors of this level's model during training,
+// scaled to length 1 and seen from the angle that shows the final groups best.
+// Each frame is [step, test perplexity, [x, y] of every word].
+(() => {
+  const { words, frames } = {"words":["Monica","Ross","Chandler","Joey","Rachel","Phoebe","two","three","four","five","kitchen","room","bathroom","apartment","get","take","make"],"frames":[[0,1000.9,[[0.13,-0.24],[-0.19,-0.21],[0.05,-0.31],[-0.09,-0.46],[0.07,-0.33],[0.07,-0.35],[0.14,-0.29],[0.05,0.18],[0.58,-0.45],[0.02,-0.14],[0.1,-0.64],[0.31,-0.4],[-0.08,-0.36],[0.02,-0.43],[-0.09,-0.44],[0.12,-0.43],[0.19,-0.51]]],[10,647.6,[[-0.17,-0.11],[-0.31,-0.1],[-0.24,-0.14],[-0.31,-0.28],[-0.21,-0.17],[-0.16,-0.21],[0.15,-0.27],[0.05,0.18],[0.58,-0.45],[0.02,-0.14],[0.1,-0.64],[0.31,-0.37],[-0.08,-0.35],[0.02,-0.4],[-0.06,-0.44],[0.13,-0.43],[0.2,-0.51]]],[25,213.0,[[-0.24,0.02],[-0.26,0.03],[-0.25,0.01],[-0.3,-0.03],[-0.24,-0.01],[-0.26,-0.03],[0.18,-0.21],[0.06,0.2],[0.58,-0.43],[0.02,-0.11],[0.1,-0.61],[0.28,-0.23],[-0.08,-0.3],[0.01,-0.27],[0.02,-0.35],[0.15,-0.41],[0.22,-0.48]]],[50,123.7,[[-0.16,0.04],[-0.21,0.06],[-0.2,0.03],[-0.23,0.0],[-0.21,0.01],[-0.21,0.02],[0.23,-0.09],[0.08,0.24],[0.59,-0.4],[0.03,-0.06],[0.09,-0.54],[0.21,0.01],[-0.09,-0.18],[-0.0,-0.01],[0.22,-0.18],[0.22,-0.33],[0.29,-0.38]]],[75,89.2,[[-0.15,0.01],[-0.21,0.05],[-0.2,0.0],[-0.23,-0.02],[-0.21,-0.01],[-0.2,0.02],[0.25,-0.01],[0.1,0.28],[0.59,-0.35],[0.04,0.01],[0.07,-0.44],[0.15,0.14],[-0.09,-0.05],[0.01,0.14],[0.34,-0.15],[0.3,-0.25],[0.37,-0.27]]],[100,77.7,[[-0.16,-0.02],[-0.22,0.04],[-0.21,-0.02],[-0.24,-0.04],[-0.23,-0.02],[-0.21,0.01],[0.26,0.03],[0.12,0.3],[0.59,-0.3],[0.05,0.07],[0.06,-0.33],[0.11,0.19],[-0.09,0.05],[0.0,0.21],[0.43,-0.21],[0.37,-0.21],[0.42,-0.2]]],[150,66.6,[[-0.2,-0.04],[-0.25,0.05],[-0.25,-0.04],[-0.28,-0.04],[-0.26,-0.01],[-0.23,0.01],[0.26,0.07],[0.14,0.32],[0.56,-0.21],[0.07,0.15],[0.04,-0.13],[0.07,0.23],[-0.07,0.15],[-0.02,0.26],[0.56,-0.31],[0.48,-0.22],[0.5,-0.18]]],[200,54.0,[[-0.25,-0.05],[-0.28,0.05],[-0.29,-0.04],[-0.32,-0.04],[-0.29,0.0],[-0.26,0.01],[0.26,0.1],[0.16,0.33],[0.53,-0.12],[0.08,0.2],[0.02,-0.01],[0.03,0.24],[-0.07,0.19],[-0.04,0.28],[0.63,-0.36],[0.55,-0.26],[0.56,-0.22]]],[300,55.1,[[-0.33,-0.06],[-0.35,0.04],[-0.37,-0.05],[-0.4,-0.04],[-0.35,0.0],[-0.31,-0.0],[0.24,0.14],[0.19,0.33],[0.45,-0.01],[0.09,0.24],[0.0,0.1],[-0.02,0.26],[-0.07,0.23],[-0.08,0.3],[0.69,-0.41],[0.63,-0.34],[0.64,-0.29]]],[400,45.0,[[-0.39,-0.07],[-0.42,0.01],[-0.43,-0.07],[-0.46,-0.07],[-0.41,-0.03],[-0.37,-0.02],[0.24,0.18],[0.21,0.34],[0.4,0.05],[0.1,0.26],[-0.02,0.15],[-0.05,0.27],[-0.08,0.24],[-0.11,0.31],[0.74,-0.43],[0.67,-0.38],[0.69,-0.34]]],[600,41.0,[[-0.48,-0.11],[-0.5,-0.07],[-0.5,-0.13],[-0.52,-0.14],[-0.49,-0.11],[-0.45,-0.09],[0.24,0.25],[0.23,0.36],[0.34,0.12],[0.11,0.28],[-0.05,0.2],[-0.09,0.29],[-0.09,0.26],[-0.15,0.33],[0.81,-0.44],[0.72,-0.41],[0.74,-0.39]]],[800,40.1,[[-0.51,-0.15],[-0.53,-0.14],[-0.53,-0.17],[-0.53,-0.19],[-0.52,-0.17],[-0.49,-0.14],[0.25,0.29],[0.25,0.39],[0.31,0.17],[0.11,0.3],[-0.06,0.23],[-0.12,0.3],[-0.1,0.28],[-0.17,0.34],[0.85,-0.45],[0.74,-0.42],[0.78,-0.39]]],[1000,39.2,[[-0.53,-0.18],[-0.55,-0.18],[-0.54,-0.21],[-0.54,-0.22],[-0.54,-0.21],[-0.52,-0.19],[0.27,0.31],[0.26,0.41],[0.29,0.2],[0.11,0.31],[-0.07,0.25],[-0.13,0.31],[-0.1,0.29],[-0.18,0.35],[0.86,-0.45],[0.75,-0.42],[0.81,-0.38]]],[1250,37.4,[[-0.54,-0.2],[-0.55,-0.22],[-0.54,-0.24],[-0.53,-0.25],[-0.54,-0.25],[-0.53,-0.23],[0.29,0.33],[0.27,0.43],[0.27,0.24],[0.12,0.34],[-0.07,0.28],[-0.15,0.31],[-0.1,0.3],[-0.19,0.36],[0.86,-0.45],[0.76,-0.42],[0.84,-0.37]]],[1500,36.4,[[-0.54,-0.22],[-0.54,-0.24],[-0.54,-0.26],[-0.53,-0.26],[-0.53,-0.27],[-0.53,-0.26],[0.32,0.33],[0.29,0.43],[0.27,0.27],[0.13,0.36],[-0.07,0.3],[-0.15,0.32],[-0.09,0.31],[-0.19,0.36],[0.85,-0.45],[0.77,-0.42],[0.86,-0.35]]]]};
+  const COLORS = ["#3d5afe", "#c2410c", "#1b8a4b", "#8e24aa"];
+  const color = (i) => COLORS[i < 6 ? 0 : i < 10 ? 1 : i < 14 ? 2 : 3];
+  const svg = document.getElementById("demo-map");
+  const X = (x) => 380 + 560 * x, Y = (y) => 172 - 240 * y;
+
+  // Labels sit right of their dots. Push them apart where they would overlap.
+  const places = frames.map(([, , points]) => {
+    const labels = points.map(([x, y], i) => ({ i, x: X(x), y: Y(y) })).sort((a, b) => a.y - b.y);
+    for (let round = 0; round < 200; round++) {
+      let moved = false;
+      labels.forEach((a, n) => labels.slice(n + 1).forEach((b) => {
+        const gap = 18 - Math.abs(b.y - a.y);
+        if (Math.abs(a.x - b.x) > 80 || gap < 0.5) return;
+        const up = a.y <= b.y ? a : b, down = up === a ? b : a;
+        up.y -= gap / 2; down.y += gap / 2;
+        moved = true;
+      }));
+      for (const l of labels) l.y = Math.max(30, Math.min(308, l.y));
+      if (!moved) break;
+    }
+    const at = [];
+    for (const l of labels) at[l.i] = l.y;
+    return points.map(([x, y], i) => [X(x), Y(y), at[i]]);
+  });
+
+  // Draw the map at a point between frame k and the next one.
+  function draw(k, part) {
+    const next = Math.min(k + 1, frames.length - 1), mix = (a, b) => a + (b - a) * part;
+    svg.replaceChildren();
+    words.forEach((w, i) => {
+      const [x, y, label] = places[k][i].map((v, j) => mix(v, places[next][i][j]));
+      mk(svg, "line", { x1: x, y1: y, x2: x + 12, y2: label, stroke: color(i), opacity: .35 });
+      mk(svg, "circle", { cx: x, cy: y, r: 5, fill: color(i) });
+      mk(svg, "text", { x: x + 14, y: label + 5, fill: color(i), "font-weight": 600 }, w);
+    });
+    const step = Math.round(mix(frames[k][0], frames[next][0]));
+    mk(svg, "text", { x: 985, y: 24, "text-anchor": "end", fill: "#1d1d1b", "font-weight": 700 }, `step ${step.toLocaleString("en")}`);
+    mk(svg, "text", { x: 985, y: 45, "text-anchor": "end", fill: "#6b6a64" }, `test perplexity ${Math.round(mix(frames[k][1], frames[next][1])).toLocaleString("en")}`);
+  }
+
+  Level.demo(async ({ sleep, caption, reduced }) => {
+    draw(0, 0);
+    caption("Every word starts with 32 random numbers. Seen on a map, the words are all mixed up."); await sleep(4000);
+    caption("Now the model trains. It only tries to guess the next word, and moves its numbers a little each time.");
+    for (let k = 0; k < frames.length - 1; k++) {
+      const n = reduced ? 1 : 24;
+      for (let i = 1; i <= n; i++) { draw(k, i / n); await sleep(30); }
+    }
+    caption("The friends, the numbers, the rooms and the verbs have found each other. Nobody told the model which words are alike.");
+  });
+})();
+</script>
+<script>
+(() => {
+  const nothing = "nothing printed";
+  const numbers = (s) => (s?.match(/-?\d+(\.\d+)?(e[+-]?\d+)?/g) ?? []).map(Number);
+  const near = (s, want, tolerance) => {
+    const got = numbers(s);
+    return got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < tolerance);
+  };
+  // Do the formula and the measured slope agree?
+  const agree = (s) => {
+    const [formula, measured, ...more] = numbers(s);
+    return !more.length && measured !== 0 && Math.abs(formula - measured) <= 1.01e-4 * Math.abs(measured);
+  };
+
+  const checks = [
+    {
+      q: "How often does 'do' come after 'How', and how good is the counted model?",
+      got: (r) => `${r.pairs ?? nothing}; do after How: ${r.howDo ?? nothing}; perplexity: ${r.counted ?? nothing}`,
+      pass: (r) => r.pairs === "1,152,582 in total, 62,128 different" && r.howDo === "83 times" && near(r.counted, [33.49], 0.011),
+      hint: "C[a, b] needs the row of the first token and the column of the second one. In which order does np.add.at get them?",
+    },
+    {
+      q: "What are the first random numbers, and the loss before training?",
+      got: (r) => `${r.first ?? nothing}; loss: ${r.start ?? nothing}`,
+      pass: (r) => near(r.first, [0.012573, -0.01321, 0.064042], 2e-6) && near(r.start, [6.9104], 0.001),
+      hint: "The random numbers come one after another, like cards from a deck that is always shuffled the same way. The comment says which table must be dealt first.",
+    },
+    {
+      q: "Does the formula for the gradient agree with the measured slope?",
+      got: (r) => `E: ${r.gradE ?? nothing}; U: ${r.gradU ?? nothing}`,
+      pass: (r) => agree(r.gradE) && agree(r.gradU),
+      hint: "The formula gives numbers that are about a million times too big. How many pairs are there? The loss is an average over all of them, so the gradient must be one too.",
+    },
+    {
+      q: "What are the loss and the test perplexity after 100 steps?",
+      got: (r) => `loss: ${r.loss ?? nothing}; perplexity: ${r.perplexity ?? nothing}`,
+      pass: (r) => near(r.loss, [4.4403], 0.00011) && near(r.perplexity, [77.70], 0.011),
+      hint: "First get the checks above green. Then: the model has two tables, and gradients returns a gradient for each. Does the training loop use both?",
+    },
+    {
+      q: "Which five words are closest to 'Monica' after 100 steps?",
+      got: (r) => r.monica ?? nothing,
+      pass: (r) => r.monica?.replace(/ [^ ]+(, |$)/g, " ").trim() === "Chandler Ross Joey Phoebe Rachel" && near(r.monica, [0.926, 0.924, 0.888, 0.874, 0.866], 0.0011),
+      hint: "First get the checks above green. A similarity can't be more than 1, but here long rows win just by being long. Level 05 divided every row by its length: np.linalg.norm(E, axis=1, keepdims=True).",
+    },
+  ];
+
+  // The planted bugs, in the order "Fix a bug" fixes them.
+  const fixes = [
+    {
+      bad: "np.add.at(C, (second, first), 1)", good: "np.add.at(C, (first, second), 1)",
+      why: "The row is the first token and the column is the one after it. The line had them the wrong way round.",
+    },
+    {
+      bad: "U = rng.normal(0, 0.1, (d, V))\n    E = rng.normal(0, 0.1, (V, d))", good: "E = rng.normal(0, 0.1, (V, d))\n    U = rng.normal(0, 0.1, (d, V))",
+      why: "Draw E first, then U. In another order, the same seed gives the tables other numbers.",
+    },
+    {
+      bad: "D = predicted - C", good: "D = (predicted - C) / N",
+      why: "Divide by the number of pairs. The loss is an average, so its gradient is an average too. Without this, the steps were a million times too big.",
+    },
+    {
+      bad: "E = E - lr * dE\n    return", good: "E = E - lr * dE\n        U = U - lr * dU\n    return",
+      why: "Move U as well. Only E was learning, and U kept its random numbers.",
+    },
+    {
+      bad: "X = E\n", good: "X = E / np.linalg.norm(E, axis=1, keepdims=True)\n",
+      why: "Give every row length 1, so that only its direction counts. Before, words with long rows looked similar to everything.",
+    },
+  ];
+
+  // Reads the answers back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    names = {
+        "training pairs": "pairs", "\`do\` after \`How\`": "howDo", "counted model, test perplexity": "counted",
+        "first numbers of E": "first", "loss before training": "start",
+        "gradient in E": "gradE", "gradient in U": "gradU",
+        "loss after 100 steps": "loss", "test perplexity after 100 steps": "perplexity",
+        "closest to Monica": "monica",
+    }
+    result = {}
+    for line in printed.splitlines():
+        label, _, value = line.partition(": ")
+        if label in names:
+            result[names[label]] = value.strip()
+    return result
+`;
+
+  // ---------- The panel, trained with the learner's own code ----------
+
+  // These helpers are added to the learner's variables after a run that passed.
+  // They start from the model that the run left in E and U after 100 steps, and
+  // call the learner's train (and so gradients), predict, loss and neighbours.
+  const HELPERS = `
+def _play_look(near_word, after_word):
+    near = after = None
+    if near_word in idx:
+        near = [[w, float(s)] for w, s in neighbours(_play_E, near_word)]
+    if after_word in idx:
+        a = idx[after_word]
+        p = predict(_play_E[[a]], _play_U)[0]
+        shares = C[a] / max(C[a].sum(), 1)
+        after = [[vocab[i], float(p[i]), float(shares[i])] for i in np.argsort(-p, kind="stable")[:5]]
+    return {"near": near, "nearWord": near_word, "after": after, "afterWord": after_word}
+
+def _play_state(near_word, after_word):
+    return {"perplexity": float(np.exp(loss(_play_E, _play_U, C_test))), **_play_look(near_word, after_word)}
+
+def _play_new(near_word, after_word):
+    global _play_E, _play_U
+    _play_E, _play_U = E.copy(), U.copy()
+    return _play_state(near_word, after_word)
+
+def _play_steps(n, near_word, after_word):
+    global _play_E, _play_U
+    _play_E, _play_U = train(_play_E, _play_U, n)
+    return _play_state(near_word, after_word)
+`;
+
+  const $ = (id) => document.getElementById(id);
+  const FIRST = 100, LAST = 1500, CHUNK = 25, COUNTED = 33.49;
+  const count = (n) => n.toLocaleString("en");
+  let points = [];       // [step, test perplexity]
+  let view = null;       // the newest neighbours and next tokens
+  let version = 0;       // changes with every new training, so late answers are dropped
+  let playing = false, busy = false;
+  let pace = null;       // seconds per chunk
+  const chosen = { near: "Monica", after: "How" };
+  const asked = () => `${JSON.stringify(chosen.near)}, ${JSON.stringify(chosen.after)}`;
+
+  function lock() {
+    version++;
+    playing = busy = false;
+    $("play-card").classList.add("locked");
+  }
+
+  async function unlock() {
+    const mine = ++version;
+    try {
+      await Level.callCode(`exec(${JSON.stringify(HELPERS)}, train.__globals__)`);
+      if (mine !== version) return;
+      await restart();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  function fail(e) {
+    playing = busy = false;
+    $("play-card").classList.remove("locked");
+    $("say").textContent = e.message;
+    $("say").classList.add("bad");
+  }
+
+  // Go back to the model after 100 steps.
+  async function restart() {
+    const mine = ++version;
+    playing = false;
+    busy = true;
+    try {
+      const r = await Level.callCode(`_play_new(${asked()})`);
+      if (mine !== version) return;
+      busy = false;
+      points = [[FIRST, r.perplexity]];
+      view = r;
+      $("play-card").classList.remove("locked");
+      show();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  // Train in small chunks, so that the page can show progress and stop.
+  async function play() {
+    const mine = version;
+    playing = busy = true;
+    show();
+    try {
+      while (playing && points.at(-1)[0] < LAST) {
+        const started = performance.now(), n = Math.min(CHUNK, LAST - points.at(-1)[0]);
+        const r = await Level.callCode(`_play_steps(${n}, ${asked()})`);
+        if (mine !== version) return;
+        pace = (performance.now() - started) / 1000;
+        points.push([points.at(-1)[0] + n, r.perplexity]);
+        view = r;
+        show();
+      }
+      playing = busy = false;
+      show();
+      if (view.nearWord !== chosen.near || view.afterWord !== chosen.after) look();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  // Show another word. During training, the next chunk brings it.
+  async function look() {
+    if (busy) return;
+    const mine = version;
+    try {
+      const r = await Level.callCode(`_play_look(${asked()})`);
+      if (mine !== version || busy) return;
+      view = r;
+      show();
+    } catch (e) { if (mine === version) fail(e); }
+  }
+
+  function show() {
+    const [step, perplexity] = points.at(-1), done = step >= LAST, stopping = busy && !playing;
+    $("play").textContent = playing ? "■ Stop" : stopping ? "Stopping…" : done ? "✓ Trained" : step === FIRST ? "▶ Train to step 1,500" : "▶ Go on";
+    $("play").disabled = done || stopping;
+    $("progress").value = step;
+    const left = pace && playing ? Math.ceil(pace * (LAST - step) / CHUNK) : 0;
+    $("when").textContent = `Step ${count(step)}, test perplexity ${perplexity.toFixed(2)}` + (left ? `, about ${left} s left` : "");
+    $("say").classList.remove("bad");
+    $("say").textContent = done
+      ? `Done: ${perplexity.toFixed(2)}. Your network came close to the counted model's ${COUNTED}, with 15 times fewer numbers, but it didn't pass it. Both see only one token, and one token doesn't say much about the next. To get much better, a model needs more context.`
+      : step === FIRST && !playing ? "This is your model after the 100 steps of your last run. Training to step 1,500 takes about 2 minutes. You can stop at any time."
+      : perplexity > points.at(-2)?.[1] + 0.5 ? "It just got a little worse. That is normal: some steps are too big and jump over the lowest point, as in Level 06."
+      : `The model is torn between about ${Math.round(perplexity)} tokens. The counted model: ${COUNTED}.`;
+    drawCurve();
+    $("near-msg").textContent = view.near ? "" : `“${view.nearWord}” is not one of the 1,000 words. Capital letters matter.`;
+    $("after-msg").textContent = view.after ? "" : `“${view.afterWord}” is not one of the 1,000 words. Capital letters matter.`;
+    drawBars($("near"), view.near ?? [], 1);
+    drawBars($("after"), view.after ?? [], Math.min(1, 1.3 * Math.max(0.01, ...(view.after ?? []).flatMap(([, p, share]) => [p, share]))));
+  }
+
+  // Rows of [word, value, mark].
+  function drawBars(g, rows, max) {
+    const X = (v) => 110 + 270 * Math.max(0, Math.min(1, v / max));
+    g.replaceChildren();
+    rows.forEach(([w, v, mark], i) => {
+      const y = 8 + i * 34;
+      mk(g, "text", { x: 100, y: y + 17, "text-anchor": "end", fill: "#1d1d1b", style: "font-family: var(--mono)" }, w.length > 11 ? w.slice(0, 10) + "…" : w);
+      mk(g, "rect", { x: 110, y, width: 270, height: 24, rx: 4, fill: "#f0efea" });
+      mk(g, "rect", { x: 110, y, width: X(v) - 110, height: 24, rx: 4, fill: "#8c9eff" });
+      if (mark != null) mk(g, "rect", { x: X(mark) - 1.5, y: y - 2, width: 3, height: 28, fill: "#1d1d1b" });
+      mk(g, "text", { x: 390, y: y + 17, fill: "#1d1d1b" }, v.toFixed(3));
+    });
+  }
+
+  function drawCurve() {
+    const g = $("curve"), X = (s) => 50 + 530 * s / LAST, Y = (v) => 290 - 275 * Math.min(1, v / 90);
+    g.replaceChildren();
+    for (let v = 0; v <= 80; v += 20) {
+      mk(g, "line", { x1: 50, x2: 580, y1: Y(v), y2: Y(v), stroke: "#e2e0d8" });
+      mk(g, "text", { x: 42, y: Y(v) + 5, "text-anchor": "end", fill: "#6b6a64" }, v);
+    }
+    for (const s of [0, 500, 1000, 1500]) mk(g, "text", { x: X(s), y: 310, "text-anchor": "middle", fill: "#6b6a64" }, count(s));
+    mk(g, "text", { x: 315, y: 327, "text-anchor": "middle", fill: "#6b6a64" }, "step");
+    mk(g, "line", { x1: 50, x2: 580, y1: Y(COUNTED), y2: Y(COUNTED), stroke: "#1b8a4b", "stroke-width": 2, "stroke-dasharray": "6 5" });
+    mk(g, "text", { x: 578, y: Y(COUNTED) + 20, "text-anchor": "end", fill: "#1b8a4b" }, `counted model: ${COUNTED}`);
+    mk(g, "polyline", { points: points.map(([s, v]) => `${X(s)},${Y(v)}`).join(" "), fill: "none", stroke: "#3d5afe", "stroke-width": 2.5, "stroke-linejoin": "round" });
+    mk(g, "circle", { cx: X(points.at(-1)[0]), cy: Y(points.at(-1)[1]), r: 5, fill: "#3d5afe" });
+  }
+
+  $("play").onclick = () => {
+    if (playing) { playing = false; show(); }
+    else if (!busy) play();
+  };
+  $("again").onclick = () => restart();
+  for (const kind of ["near", "after"]) {
+    $(kind + "-form").onsubmit = (e) => {
+      e.preventDefault();
+      const word = $(kind + "-word").value.trim();
+      if (!word) return;
+      chosen[kind] = word;
+      look();
+    };
+  }
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-07/python-v2",
+    timeLimitMs: 30000,
+    packages: ["numpy"],
+    keepVariables: true,
+    parsePy,
+    checks,
+    fixes,
+    onPass: () => unlock(),
+    onChange: () => lock(),
+  });
+})();
+</script>
+</body>
+</html>

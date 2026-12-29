@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Level 03: Ask the Model · LLM the Hard Way</title>
+<link rel="stylesheet" href="../../assets/level.css?v=4">
+<link rel="stylesheet" href="../../assets/debugger.css?v=4">
+<style>
+  /* Goal animation stage */
+  .demo-stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+  @media (max-width: 900px) { .demo-stage { grid-template-columns: 1fr; } }
+  .demo-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 76px; align-content: flex-start; margin-top: 12px; }
+  .tile {
+    display: inline-flex; align-items: center; height: 34px; padding: 0 8px; font: 18px/1 var(--mono);
+    border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); transition: border-color .3s, background .3s;
+  }
+  .tile.last { border-color: var(--accent); background: #e8ecff; }
+  .tile.loop { border-color: var(--bad); background: var(--bad-bg); }
+  .demo-net { display: block; width: 100%; max-width: 640px; font: 15px var(--mono); }
+  .demo-net text { fill: var(--ink); }
+  .demo-net .head { font: 12px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; }
+  .demo-net .head.end { text-anchor: end; }
+  .demo-net .edge { stroke: #e8e6df; transition: stroke .25s; }
+  .demo-net .edge.others { opacity: 0; stroke-dasharray: 4 4; }
+  .demo-net .edge.on { stroke: var(--accent); opacity: 1; }
+  .demo-net .edge.others.on { stroke: #a9a69b; }
+  .demo-net .n, .demo-net .others text { fill: var(--muted); }
+  .demo-net circle { fill: var(--panel); stroke: #a9a69b; stroke-width: 1.5; transition: fill .25s, stroke .25s; }
+  .demo-net .input.on circle { fill: var(--accent); stroke: var(--accent); }
+  .demo-net .output .fill { fill: var(--accent); stroke: none; transform: scale(0); transform-box: fill-box; transform-origin: center; transition: transform .35s, fill .25s; }
+  .demo-net .output.on circle { stroke: var(--accent); }
+  .demo-net .output.others.on circle { stroke: #a9a69b; }
+  .demo-net .output.others .fill { fill: #a9a69b; }
+  .demo-net .output.picked circle { stroke: var(--ok); }
+  .demo-net .output.picked .fill { fill: var(--ok); }
+  .demo-net .on text { font-weight: 700; }
+  .demo-net .traveller { fill: var(--ok); font-weight: 700; opacity: 0; stroke: var(--panel); stroke-width: 5px; paint-order: stroke; }
+  pre.demo-out { min-height: 200px; white-space: pre-wrap; }
+
+  textarea#code { min-height: 170px; }
+  .model-card { overflow: hidden; margin-bottom: 16px; }
+  .model-card summary { padding: 10px 16px; font-size: 14px; cursor: pointer; background: var(--wait-bg); color: var(--muted); }
+  .model-card summary strong { color: var(--ink); }
+
+  /* The "Ask the model" panel */
+  .ask { padding: 16px 18px; margin-bottom: 16px; }
+  .ask.locked .ask-body { display: none; }
+  .ask:not(.locked) .ask-locked { display: none; }
+  .ask-locked { margin: 0; color: var(--muted); }
+  .ask label { font-size: 14px; }
+  .ask-prompt {
+    max-height: 170px; overflow: auto; padding: 10px 12px; margin: 4px 0 14px; border: 1px solid var(--line); border-radius: 8px;
+    font: 15px/1.9 var(--mono); overflow-wrap: anywhere;
+  }
+  .ask-prompt:focus-within { border-color: var(--accent); }
+  .ask-prompt input { width: 9em; max-width: 100%; padding: 1px 6px; margin-right: 4px; font: inherit; line-height: 1.5; color: inherit; border: 1px solid var(--line); border-radius: 5px; background: var(--wait-bg); }
+  .ask-prompt .last { background: #e8ecff; border-radius: 4px; padding: 1px 4px; }
+  .ask-title { margin: 0 0 6px; font-weight: 600; }
+  .ask-bars { min-height: 170px; }
+  .ask-bars.unseen { color: var(--bad); }
+  button.ask-bar {
+    display: grid; grid-template-columns: minmax(70px, 28%) 1fr 52px; align-items: center; gap: 10px; width: 100%; height: 32px;
+    margin-bottom: 2px; padding: 0 8px; border: 0; border-radius: 6px; background: none; font: 14px var(--mono); text-align: left;
+  }
+  button.ask-bar:hover, button.ask-bar:focus-visible { background: #e8ecff; }
+  .ask-bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ask-bar .track { height: 14px; border-radius: 3px; background: var(--wait-bg); overflow: hidden; }
+  .ask-bar .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .ask-bar .p { text-align: right; color: var(--muted); }
+  .ask-temp { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+  .ask-temp input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .ask-temp output { width: 2.2em; font: 600 14px var(--mono); }
+  .ask-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="../">← Gamified track</a>
+  <h1>Level 03: Ask the Model</h1>
+  <a href="../../conventional/03-ask-the-model/">Conventional version</a>
+  <div class="progress"><span id="score">0 / 1 check</span><div class="bar"><div id="bar"></div></div></div>
+</header>
+
+<div class="demo-wrap">
+  <section class="card demo" aria-label="How the model works">
+    <div class="demo-head">
+      <h2>How it works</h2>
+      <span class="demo-caption" id="demo-caption"></span>
+      <button id="demo-replay">↻ Replay</button>
+    </div>
+    <div class="demo-stage">
+      <div>
+        <svg class="demo-net" id="demo-net" role="img" aria-label="A neural network: every token on the left is connected to the tokens that can follow it on the right"></svg>
+        <div class="demo-text" id="demo-text"></div>
+      </div>
+      <pre class="demo-out" id="demo-out"></pre>
+    </div>
+  </section>
+</div>
+
+<main>
+  <section>
+    <div class="card brief">
+      <h2>Mission</h2>
+      <p>In <a href="../02-word-bigrams/">Level 02</a> you counted which word follows which in the <a href="https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt" target="_blank" rel="noopener">transcripts of every <em>Friends</em> episode</a>. That work is done: the model below has read them all and remembers every count. You can see it as a simple neural network: one input for every token, one output for every token, and a weight between each pair, which comes from its count. To be exact, the weight is the logarithm of the count. Now use it the way people use an LLM: give it a token, and see what it expects next.</p>
+      <p><strong>Your task:</strong> find the 5 most likely tokens after <code>How</code>. The program asks about a different word. Fix it and press Run.</p>
+      <p><strong>Then explore.</strong> Put any word or punctuation mark in the program and run it again. Try a name, <code>my</code>, <code>?</code>, or the same word with and without a capital letter. The check stays green. What did the model learn from ten seasons, and what has it never seen?</p>
+      <p class="credit">Transcripts from <a href="https://github.com/uragirii/Friends-Generator" target="_blank" rel="noopener">uragirii/Friends-Generator</a>, based on fan transcripts. Friends © Warner Bros.</p>
+    </div>
+
+    <details class="card model-card">
+      <summary><strong>🔒 The model</strong> from Level 02. It has already run. Open to see how it works.</summary>
+      <pre id="model-code"></pre>
+    </details>
+
+    <div class="card editor-card">
+      <div class="toolbar">
+        <button class="primary" id="run" disabled>▶ Run</button>
+        <kbd>Ctrl/⌘ + Enter</kbd>
+        <button id="reset">Reset code</button>
+        <span class="status" id="status">Loading Python and the transcripts…</span>
+      </div>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="locked-bar"><strong>🔒 Output code</strong> runs after your code and can't be edited. The checks read what it prints.</div>
+      <pre id="locked"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="card checks">
+      <h2>Checks</h2>
+      <div id="check-list"></div>
+      <div class="win" id="win">🎉 Level complete! You asked your model a question, and it answered from what it remembers. Now try other words, or let it write whole lines in the panel below. Can you get Greedy stuck in a loop, and get out with Sample? When you are done, go on to <a href="../04-more-context/">Level 04: More Context</a>.</div>
+    </div>
+
+    <div class="card ask locked" id="ask">
+      <h2>Ask the model</h2>
+      <p class="ask-locked">🔒 Pass the check to unlock this panel and let the model write.</p>
+      <div class="ask-body">
+        <label for="ask-start">Start with one word or punctuation mark:</label>
+        <div class="ask-prompt" id="ask-prompt"><input id="ask-start" value="Joey" spellcheck="false" autocapitalize="off" autocomplete="off"><span id="ask-text"></span></div>
+        <p class="ask-title" id="ask-title"></p>
+        <div class="ask-bars" id="ask-bars"></div>
+        <div class="ask-temp">
+          <label for="ask-temperature">Temperature</label>
+          <input type="range" id="ask-temperature" min="0.1" max="3" step="0.1" value="1">
+          <output id="ask-t" for="ask-temperature">1.0</output>
+        </div>
+        <div class="ask-buttons">
+          <button id="ask-greedy" title="Add 10 tokens, always the most likely one. The temperature makes no difference.">Greedy ×10</button>
+          <button id="ask-sample" title="Add 10 tokens, picked at random at this temperature">Sample ×10</button>
+          <button id="ask-clear" title="Remove everything after the first token">Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card output">
+      <h2>Output</h2>
+      <pre id="out">Press Run to execute the code.</pre>
+    </div>
+  </section>
+</main>
+
+<script type="text/plain" id="model"># The model: runs once, before your program.
+# `text` holds the whole Friends transcripts file.
+import random
+import re
+
+# 1. Count the bigrams, as in Level 02:
+#    counts[prev][nxt] is how often `nxt` comes right after `prev`.
+tokens = re.findall(r"\w+|[^\w\s]", text)
+bigrams = list(zip(tokens, tokens[1:]))
+counts = {}
+for prev, nxt in bigrams:
+    counts.setdefault(prev, {})
+    counts[prev][nxt] = counts[prev].get(nxt, 0) + 1
+
+# 2. The k most likely next tokens, as (next token, count, probability).
+#    Highest count first, equal counts in alphabetical order.
+def next_tokens(token, k=5):
+    row = counts.get(token, {})
+    total = sum(row.values())
+    ranked = sorted(row.items(), key=lambda item: (-item[1], item[0]))
+    return [(nxt, count, count / total) for nxt, count in ranked[:k]]
+
+# 3. Write n tokens, always taking the most likely next one.
+def greedy(start, n=20):
+    output = [start]
+    for _ in range(n):
+        best = next_tokens(output[-1], 1)
+        if not best:
+            break
+        output.append(best[0][0])
+    return output
+
+# 4. Every possible next token with its probability at this temperature.
+def next_probs(token, temperature=1.0):
+    options = next_tokens(token, None)
+    weights = [count ** (1 / temperature) for _, count, _ in options]
+    total = sum(weights)
+    return [(option[0], w / total) for option, w in zip(options, weights)]
+
+# 5. Write n tokens, picking each one at random with those probabilities.
+def sample(start, n=20, temperature=1.0):
+    output = [start]
+    for _ in range(n):
+        probs = next_probs(output[-1], temperature)
+        if not probs:
+            break
+        options = [nxt for nxt, _ in probs]
+        weights = [p for _, p in probs]
+        output.append(random.choices(options, weights=weights)[0])
+    return output
+</script>
+
+<script type="text/plain" id="starter"># Level 03: Ask the model
+# The model has already read every episode of Friends.
+# next_tokens(word) looks up what it remembers about a word.
+word = "What"
+
+answer = next_tokens(word)
+</script>
+
+<script type="text/plain" id="output-code">if answer:
+    print(f"after {word!r}:")
+    for nxt, count, p in answer:
+        print(f"   {nxt!r} {count} p={p:.3f}")
+else:
+    print(f"never seen {word!r}")
+</script>
+
+<script src="../../assets/diff.js?v=4"></script>
+<script src="../../assets/debugger.js?v=4"></script>
+<script src="../../assets/level.js?v=4"></script>
+<script>
+(() => {
+  const HOW = ["'do' 94 p=0.112", "'about' 68 p=0.081", "'did' 68 p=0.081", "'can' 60 p=0.071", `"'" 56 p=0.067`];
+
+  const checks = [
+    {
+      q: "What are the 5 most likely tokens after 'How'?",
+      got: (r) => r.title === null ? "nothing printed" : [r.title, r.rows.join(", ")].filter(Boolean).join(" "),
+      pass: (r) => r.title === "after 'How':" && HOW.every((row, i) => r.rows[i] === row),
+      hint: "Look at the word in your answer. Which word does the program ask about? Capital letters matter: 'How' and 'how' are different tokens.",
+    },
+  ];
+
+  const fixes = [
+    {
+      bad: 'word = "What"', good: 'word = "How"',
+      why: "Ask about the word from the task. The program asked about 'What'.",
+    },
+  ];
+
+  // Reads the answer back from what the output code printed.
+  const parsePy = `
+def parse(printed):
+    lines = printed.splitlines()
+    return {"title": lines[0] if lines else None, "rows": [line.strip() for line in lines[1:]]}
+`;
+
+  // ---------- The "Ask the model" panel ----------
+
+  const $ = (id) => document.getElementById(id);
+  const startEl = $("ask-start"), barsEl = $("ask-bars"), tempEl = $("ask-temperature");
+  const writers = [$("ask-greedy"), $("ask-sample")];
+  let added = [];              // the tokens after the first one
+  let version = 0;             // changes with the text, so late answers are dropped
+  let asking = false, askAgain = false;
+
+  const start = () => startEl.value.trim();
+  const last = () => added.at(-1) ?? start();
+  // A JSON string is also a valid Python string.
+  const py = (s) => JSON.stringify(s);
+  const temperature = () => Number(tempEl.value).toFixed(1);
+
+  function drawText() {
+    const parts = added.map((t, i) => {
+      const span = document.createElement("span");
+      span.textContent = t;
+      if (i === added.length - 1) span.className = "last";
+      return span;
+    });
+    $("ask-text").replaceChildren(...parts.flatMap((p) => [" ", p]));
+    $("ask-prompt").scrollTop = added.length ? $("ask-prompt").scrollHeight : 0;
+  }
+
+  function showMessage(title, message = "", unseen = false) {
+    $("ask-title").textContent = title;
+    barsEl.textContent = message;
+    barsEl.classList.toggle("unseen", unseen);
+    writers.forEach((b) => { b.disabled = true; });
+  }
+
+  function drawBars(token, probs) {
+    if (!probs.length) return showMessage("", `never seen ${Level.repr(token)}`, true);
+    showMessage(`Most likely after ${Level.repr(token)}. Click one to add it:`);
+    writers.forEach((b) => { b.disabled = false; });
+    barsEl.replaceChildren(...probs.map(([nxt, p]) => {
+      const bar = document.createElement("button");
+      bar.className = "ask-bar";
+      bar.title = `Add ${Level.repr(nxt)}`;
+      bar.innerHTML = `<span class="name"></span><span class="track"><span class="fill"></span></span><span class="p"></span>`;
+      bar.querySelector(".name").textContent = nxt;
+      bar.querySelector(".fill").style.width = 100 * p + "%";
+      bar.querySelector(".p").textContent = p.toFixed(3);
+      bar.addEventListener("click", () => {
+        const focused = document.activeElement === bar;
+        append([nxt]).then(() => { if (focused) barsEl.querySelector("button")?.focus({ preventScroll: true }); });
+      });
+      return bar;
+    }));
+  }
+
+  // Ask for the bars of the last token. While one answer is on its way, any
+  // number of changes (such as a moving slider) lead to only one more question.
+  async function refresh() {
+    askAgain = true;
+    if (asking) return;
+    asking = true;
+    while (askAgain) {
+      askAgain = false;
+      const token = last();
+      if (!token) { showMessage("", "Type a token to start."); continue; }
+      try {
+        const probs = await Level.call(`next_probs(${py(token)}, ${temperature()})[:5]`);
+        if (!askAgain) drawBars(token, probs);
+      } catch (e) {
+        if (!askAgain) showMessage("", e.message, true);
+      }
+    }
+    asking = false;
+  }
+
+  function append(tokens) {
+    version++;
+    added.push(...tokens);
+    drawText();
+    return refresh();
+  }
+
+  async function write(expression) {
+    const asked = ++version;
+    writers.forEach((b) => { b.disabled = true; });
+    try {
+      const tokens = await Level.call(expression);
+      if (asked === version) append(tokens.slice(1));   // the first one is already there
+    } catch (e) {
+      if (asked === version) showMessage("", e.message, true);
+    }
+  }
+
+  function restart() {
+    version++;
+    added = [];
+    drawText();
+    refresh();
+  }
+
+  startEl.addEventListener("input", restart);
+  $("ask-clear").addEventListener("click", restart);
+  $("ask-greedy").addEventListener("click", () => write(`greedy(${py(last())}, 10)`));
+  $("ask-sample").addEventListener("click", () => write(`sample(${py(last())}, 10, ${temperature()})`));
+  tempEl.addEventListener("input", () => {
+    $("ask-t").textContent = temperature();
+    refresh();
+  });
+
+  Level.start({
+    dataUrl: "https://raw.githubusercontent.com/uragirii/Friends-Generator/17dde120f3d3119dcf59b99577fa83d3aac0eed0/Data/Friends_Transcript.txt",
+    dataBytes: 4899189,
+    dataName: "the transcripts",
+    storageKey: "llm-hard-way/level-03/python-v2",
+    timeLimitMs: 15000,
+    parsePy,
+    checks,
+    fixes,
+    keepPassed: true,
+    onPass: () => {
+      if (!$("ask").classList.contains("locked")) return;
+      $("ask").classList.remove("locked");
+      refresh();
+    },
+  });
+})();
+</script>
+<script>
+// The goal animation: a part of the real model as a neural network with one
+// input layer, one output layer and one weight per pair of tokens. It answers
+// for one token, writes greedily until it loops, samples, and changes the
+// temperature.
+(() => {
+  // Real counts from the Friends transcripts for 11 of the 23,256 tokens:
+  // `total` is the number of bigrams that start with the token.
+  const COUNTS = {
+    "Joey": { total: 12242, next: { "Joey": 7, ":": 7673, "(": 9, "'": 454, ",": 619, "I": 9, ".": 302 } },
+    ":": { total: 66093, next: { "Joey": 520, ":": 67, "(": 6042, "He": 177, "It": 580, "'": 52, "s": 1, "I": 4087, ".": 142 } },
+    "(": { total: 20497, next: { "Joey": 571, "He": 1049, "It": 7, "'": 2, "I": 5, ".": 3 } },
+    "He": { total: 1964, next: { "'": 211, ",": 2, ".": 2 } },
+    "It": { total: 1723, next: { "'": 951, ",": 3, ".": 2 } },
+    "'": { total: 26347, next: { "Joey": 11, ":": 7, "(": 14, "He": 1, "It": 6, "'": 4, "s": 10377, ",": 34, "I": 31, "great": 3, ".": 94 } },
+    "s": { total: 10396, next: { "Joey": 18, ":": 1, "(": 12, "'": 18, ",": 930, "I": 3, "great": 103, ".": 148 } },
+    ",": { total: 65435, next: { "Joey": 714, "(": 295, "He": 1, "It": 7, "'": 173, "s": 1, ",": 2, "I": 8061, "great": 69, ".": 19 } },
+    "I": { total: 30590, next: { "Joey": 3, "(": 22, "It": 1, "'": 4401, ",": 237, "I": 13, ".": 165 } },
+    "great": { total: 1169, next: { "Joey": 1, ",": 84, "I": 1, ".": 267 } },
+    ".": { total: 85136, next: { "Joey": 3213, ":": 69, "(": 6984, "He": 481, "It": 581, "'": 124, "s": 11, ",": 30, "I": 3423, "great": 3, ".": 10743 } },
+  };
+  // P(next | Joey) at other temperatures, computed over all possible next tokens.
+  const JOEY_AT = {
+    0.5: { "Joey": 0.0000, ":": 0.9789, "(": 0.0000, "'": 0.0034, ",": 0.0064, "I": 0.0000, ".": 0.0015 },
+    2: { "Joey": 0.0027, ":": 0.0891, "(": 0.0031, "'": 0.0217, ",": 0.0253, "I": 0.0031, ".": 0.0177 },
+  };
+  // Both texts are real output of the model. The sample is one that it wrote
+  // with only these tokens.
+  const GREEDY = ["Joey", ":", "(", "He", "'", "s", ",", "I", "'", "s", ",", "I", "'", "s", ","];
+  const LOOP_FROM = 8;   // from here on, greedy repeats itself
+  const SAMPLE = ["Joey", ":", "It", "'", "s", ",", "I", "'", "s", "great", "."];
+  const ROW = 29, TOP = 40, IN_X = 80, OUT_X = 380, R = 11;
+  const netEl = document.getElementById("demo-net");
+  const textEl = document.getElementById("demo-text");
+  const outEl = document.getElementById("demo-out");
+  const number = (n) => n.toLocaleString("en-US");
+  const vocab = Object.keys(COUNTS), OTHERS = "others";
+  const rows = [...vocab, OTHERS];
+
+  // Every output on show with its probability. The rest goes to "others".
+  function nextProbs(token, t = 1) {
+    const { total, next } = COUNTS[token];
+    const probs = t === 1 ? Object.fromEntries(Object.entries(next).map(([nxt, n]) => [nxt, n / total])) : JOEY_AT[t];
+    return { ...probs, [OTHERS]: 1 - Object.values(probs).reduce((a, b) => a + b, 0) };
+  }
+
+  // ---------- The network ----------
+
+  function svg(tag, attributes, parent = netEl, text = "") {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    node.textContent = text;
+    return parent.appendChild(node);
+  }
+
+  const y = (token) => TOP + rows.indexOf(token) * ROW;
+  netEl.setAttribute("viewBox", `0 0 600 ${TOP + rows.length * ROW - 8}`);
+  svg("text", { x: IN_X, y: 14, class: "head" }, netEl, "current token");
+  svg("text", { x: (IN_X + OUT_X) / 2, y: 14, class: "head" }, netEl, "weights");
+  svg("text", { x: OUT_X, y: 14, class: "head" }, netEl, "next token");
+
+  const lines = svg("g", {});
+  const edges = [], inputs = new Map(), outputs = new Map();
+  for (const from of vocab) {
+    for (const [to, count] of [...Object.entries(COUNTS[from].next), [OTHERS, null]]) {
+      const line = svg("line", { x1: IN_X + R, y1: y(from), x2: OUT_X - R, y2: y(to), class: count ? "edge" : "edge others" }, lines);
+      // The width shows the weight, which is the logarithm of the count.
+      line.setAttribute("stroke-width", count ? 0.4 + 0.4 * Math.log(count) : 1.5);
+      edges.push({ from, to, line });
+    }
+  }
+  for (const token of vocab) {
+    const input = svg("g", { class: "neuron input" });
+    svg("circle", { cx: IN_X, cy: y(token), r: R }, input);
+    svg("text", { x: IN_X - 20, y: y(token) + 5, "text-anchor": "end" }, input, token);
+    inputs.set(token, input);
+  }
+  for (const token of rows) {
+    const output = svg("g", { class: token === OTHERS ? "neuron output others" : "neuron output" });
+    svg("circle", { cx: OUT_X, cy: y(token), r: R }, output);
+    const fill = svg("circle", { cx: OUT_X, cy: y(token), r: R, class: "fill" }, output);
+    svg("text", { x: OUT_X + 20, y: y(token) + 5 }, output, token);
+    const n = svg("text", { x: 535, y: y(token) + 5, "text-anchor": "end", class: "n" }, output);
+    const p = svg("text", { x: 596, y: y(token) + 5, "text-anchor": "end", class: "p" }, output);
+    outputs.set(token, { output, fill, n, p });
+  }
+  svg("text", { x: 535, y: 14, class: "head end" }, netEl, "count");
+  svg("text", { x: 596, y: 14, class: "head end" }, netEl, "share");
+  const traveller = svg("text", { class: "traveller", "text-anchor": "middle" });
+
+  // Light up one input, or none.
+  function setInput(token) {
+    inputs.forEach((node, t) => node.classList.toggle("on", t === token));
+  }
+
+  // Light up the lines of one input and fill the outputs with probabilities.
+  function setOutputs(token, probs = {}) {
+    edges.forEach((e) => {
+      const on = e.from === token && e.to in probs;
+      if (on) lines.append(e.line);   // the last ones are drawn on top
+      e.line.classList.toggle("on", on);
+    });
+    outputs.forEach(({ output, fill, n, p }, t) => {
+      const share = probs[t], { total, next } = COUNTS[token] ?? {};
+      output.classList.remove("picked");
+      output.classList.toggle("on", share !== undefined);
+      fill.style.transform = `scale(${Math.sqrt(share ?? 0)})`;   // the area shows the share
+      if (share === undefined) { n.textContent = p.textContent = ""; return; }
+      n.textContent = number(next[t] ?? total - Object.values(next).reduce((a, b) => a + b, 0));
+      p.textContent = share.toFixed(3);
+    });
+  }
+
+  function addTile(token) {
+    textEl.querySelector(".last")?.classList.remove("last");
+    const tile = document.createElement("span");
+    tile.className = "tile last";
+    tile.textContent = token;
+    textEl.append(tile);
+  }
+
+  Level.demo(async ({ sleep, caption, reduced }) => {
+    const print = (line) => { outEl.textContent += line + "\n"; };
+    traveller.getAnimations().forEach((a) => a.cancel());
+    outEl.textContent = textEl.textContent = "";
+    setInput(null);
+    setOutputs(null);
+
+    // The chosen token goes back to the input side.
+    async function feedBack(token, ms) {
+      traveller.textContent = token;
+      if (!reduced) {
+        const at = (x, lift) => `translate(${x}px, ${y(token) + 5 - lift}px)`;
+        traveller.animate([
+          { transform: at(OUT_X, 0), opacity: 1 },
+          { transform: at((IN_X + OUT_X) / 2, 14), opacity: 1 },
+          { transform: at(IN_X, 0), opacity: 1 },
+        ], { duration: ms, easing: "ease-in-out" });
+      }
+      await sleep(ms);
+    }
+
+    // Write one of the texts again, showing every choice.
+    async function write(words, speed) {
+      textEl.textContent = "";
+      addTile(words[0]);
+      for (let i = 0; i + 1 < words.length; i++) {
+        const ms = i < 4 ? 1.5 * speed : speed, nxt = words[i + 1];
+        setOutputs(null);
+        setInput(words[i]);
+        await sleep(ms * 0.15);
+        setOutputs(words[i], nextProbs(words[i]));
+        await sleep(ms * 0.4);
+        outputs.get(nxt).output.classList.add("picked");
+        addTile(nxt);
+        await sleep(ms * 0.2);
+        await feedBack(nxt, ms * 0.25);
+      }
+    }
+
+    caption("1 · Your model is a neural network. Here are 11 of its 23,256 tokens, with the real numbers.");
+    await sleep(3200);
+
+    caption("2 · Each line is a weight. It comes from a count: 's' follows ' 10,377 times, so that line is thick.");
+    setInput("'");
+    setOutputs("'", { s: COUNTS["'"].next.s / COUNTS["'"].total });
+    await sleep(4000);
+
+    caption("3 · Switch on 'Joey'. Its weights turn into a probability for every next token.");
+    setOutputs(null);
+    addTile("Joey");
+    setInput("Joey");
+    await sleep(900);
+    setOutputs("Joey", nextProbs("Joey"));
+    const { total, next } = COUNTS.Joey;
+    print(`':' after 'Joey':\n${number(next[":"])} / ${number(total)} = ${(next[":"] / total).toFixed(3)}`);
+    await sleep(3200);
+
+    caption("4 · Greedy: take the most likely token, feed it back in, and repeat");
+    await write(GREEDY, 850);
+    caption("4 · Greedy gets stuck: after ' the model has forgotten what came before");
+    [...textEl.children].forEach((t, i) => { if (i >= LOOP_FROM) t.classList.add("loop"); });
+    print("\ngreedy: " + GREEDY.join(" "));
+    await sleep(3000);
+
+    caption("5 · Sample: pick at random, using the probabilities. This is a line the model really wrote.");
+    await write(SAMPLE, 1000);
+    print("\nsample: " + SAMPLE.join(" "));
+    await sleep(1800);
+
+    textEl.textContent = "";
+    addTile("Joey");
+    setInput("Joey");
+    print("\n':' after 'Joey':");
+    for (const [t, what] of [[0.5, "low: likely tokens become even more likely"], [1, "1: the plain probabilities"], [2, "high: rare tokens get a better chance"]]) {
+      caption(`6 · Temperature ${what}. The weights stay the same.`);
+      setOutputs("Joey", nextProbs("Joey", t));
+      print(`T=${t.toFixed(1)}: ${nextProbs("Joey", t)[":"].toFixed(3)}`);
+      await sleep(2600);
+    }
+    caption("The model below is this network with all 23,256 tokens on each side.");
+  });
+})();
+</script>
+</body>
+</html>

@@ -44,7 +44,7 @@ main {
   max-width: 1400px;
   margin: 0 auto;
 }
-@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } header, .toolbar { flex-wrap: wrap; } }
 
 
 /* Goal animation frame. Each level styles its own stage inside it. */
@@ -112,7 +112,7 @@ textarea#code {
   background: var(--wait-bg); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
 }
 .locked-bar strong { color: var(--ink); }
-pre#locked {
+pre#locked, pre#model-code {
   margin: 0; padding: 14px 16px; background: #2a2b2f; color: #a9a9a4;
   font: 13.5px/1.6 var(--mono); tab-size: 4; white-space: pre; overflow: auto; user-select: text;
 }
@@ -134,6 +134,7 @@ pre#locked {
 
 .win { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: var(--ok); color: #fff; font-weight: 600; }
 .win.show { display: block; }
+.win a { color: inherit; }
 
 .output { padding: 16px 18px; }
 pre#out {
