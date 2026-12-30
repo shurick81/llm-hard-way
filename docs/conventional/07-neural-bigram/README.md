@@ -264,12 +264,52 @@ isn't finished: the loss is about 3.6, and the lowest one possible for any bigra
 model is 3.3868. Second, and more important, both models see only **one token**.
 One token doesn't say much about the next, however you find the numbers.
 
-So why bother? In Exercise 04, longer contexts gave a table that was almost
-empty. A network doesn't need a table entry for every context, so it can look
-further back.
-
 *Don't compare these perplexities with Exercise 04's. There the model had to
 choose between 23,256 tokens, here only between 1,001.*
+
+## So why not just count?
+
+Because counting breaks down when a model should look further back. This is how
+many numbers each kind of model needs:
+
+| Tokens it sees | Counted table | Network like yours |
+|---|---|---|
+| **1 (this exercise)** | **1 million** | **64,064** |
+| 2 | 1 billion | 96,096 |
+| 3 | 1 trillion | 128,128 |
+
+*(The network looks up 32 numbers for each token it sees, all in the same `E`.
+Only `U` grows, by 32 rows per token.)*
+
+The table explodes, and almost all of it stays empty, as you saw in Exercise 04.
+The network grows only a little.
+
+It can also **share what it learns**. `Monica` and `Rachel` get similar numbers,
+so what the model learns about one helps with the other. A table learns about
+every word separately.
+
+That is why GPT models are networks. Here you built one on a problem small
+enough to check against counting.
+
+## How long are the vectors?
+
+You saw this table in [Exercise 05](../05-word-vectors/). Here is where your
+network fits in:
+
+| Model | Numbers per token |
+|---|---|
+| **Yours, in this exercise** | **32** |
+| Yours, in Exercise 05 | 64 |
+| [Tiny GPT, Exercise 11](../11-tiny-gpt/) | 128 |
+| GPT-2 small (2019) | 768 |
+| GPT-3 175B (2020) | 12,288 |
+
+In Exercise 05 the vectors came from counting. Now yours are **learned**, as in
+the GPT models: they start random, and training shapes them. The vector of a
+token is its row in `E`.
+
+*Sources: the [GPT-2 small configuration](https://huggingface.co/openai-community/gpt2/blob/main/config.json) (`n_embd`) and the
+[GPT-3 paper](https://arxiv.org/abs/2005.14165).*
 
 ## Where next
 

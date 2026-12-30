@@ -140,6 +140,16 @@ gave it 0.01  →  surprise 4.61</pre>
       </table>
       <p>All of them learn with the same loop: guess, measure, move. Bigger models need a much longer gradient formula, and they look at only a small part of the text in each step.</p>
     </div>
+
+    <div class="card brief" style="margin-top:16px">
+      <h2>Watch it explained</h2>
+      <p><a href="https://www.youtube.com/watch?v=IHZwWFHWa-w" target="_blank" rel="noopener">Gradient descent, how neural networks learn</a> by 3Blue1Brown shows the same method with pictures and a voice. It takes about 20 minutes. Two things are different there:</p>
+      <ul>
+        <li><strong>The model is bigger.</strong> It is a neural network with several layers that reads handwritten digits. Yours is just one list of numbers. The method is the same: go downhill in small steps.</li>
+        <li><strong>The loss is called "cost"</strong>, and it is calculated in another way, with squared differences instead of <code>−ln P</code>.</li>
+      </ul>
+      <p>It is chapter 2 of a series. If neural networks are new to you, watch chapter 1 first.</p>
+    </div>
   </section>
 </main>
 

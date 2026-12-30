@@ -318,6 +318,21 @@ part of the text, and that they use refined versions of the step. The
 *Sources: the [GPT-2 small model card](https://huggingface.co/openai-community/gpt2)
 and the [GPT-3 paper](https://arxiv.org/abs/2005.14165).*
 
+## Watch it explained
+
+[Gradient descent, how neural networks learn](https://www.youtube.com/watch?v=IHZwWFHWa-w)
+by 3Blue1Brown shows the same method with pictures and a voice. It takes about
+20 minutes. Two things are different there:
+
+- **The model is bigger.** It is a neural network with several layers that reads
+  handwritten digits. Yours is just one list of numbers. The method is the same:
+  go downhill in small steps.
+- **The loss is called "cost"**, and it is calculated in another way, with
+  squared differences instead of `−ln P`.
+
+It is chapter 2 of a series. If neural networks are new to you, watch chapter 1
+first.
+
 ## Where next
 
 Your model answers one question: what comes after `How`?

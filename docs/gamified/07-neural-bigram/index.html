@@ -10,9 +10,20 @@
   /* Goal animation stage */
   #demo-map { display: block; width: 100%; max-height: 320px; font: 15px system-ui, sans-serif; }
 
+  /* Inside the network */
+  .net-scroll { overflow-x: auto; }
+  #net { display: block; width: 100%; min-width: 700px; max-height: 420px; font: 15px system-ui, sans-serif; }
+  .net-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  .net-scroll + .net-row { margin: 10px 0 0; }
+  #net-words { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  #net-words button { padding: 3px 11px; font: 14px var(--mono); }
+  #net-words button[aria-pressed=true] { background: var(--accent); color: #fff; }
+  #inside .demo-caption { min-height: 3em; flex: 1 1 100%; }
+  .net-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+
   textarea#code { min-height: 1720px; }
   .win code { background: none; color: inherit; padding: 0; }
-  .brief a, .play-card a { color: var(--accent); }
+  .brief a, .play-card a, .sizes a { color: var(--accent); }
   .brief details { margin: 0 0 10px; padding: 8px 14px; background: var(--wait-bg); border-radius: 8px; }
   .brief summary { cursor: pointer; font-weight: 600; color: var(--accent); }
   .brief details p { margin: 8px 0; }
@@ -22,6 +33,7 @@
   .sizes table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .sizes th, .sizes td { padding: 4px 0; border-top: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
   .sizes th:first-child, .sizes td:first-child { text-align: left; }
+  .sizes .lead { margin: 0 0 10px; font-size: 14px; color: inherit; }
   .sizes tr.ours td { font-weight: 700; color: var(--accent); }
   .sizes thead th { border: 0; color: var(--muted); }
   .sizes p, .play-card .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
@@ -65,18 +77,32 @@
   </section>
 </div>
 
+<div class="demo-wrap" id="inside">
+  <section class="card demo" aria-label="Inside the network">
+    <div class="demo-head">
+      <h2>Inside the network</h2>
+      <span class="demo-caption" id="net-caption" role="status"></span>
+    </div>
+    <div class="net-row"><span>Current word:</span><span id="net-words"></span></div>
+    <div class="net-scroll" tabindex="0" role="group" aria-label="Diagram of the network"><svg id="net" viewBox="0 0 1000 345" role="img" aria-label="A small network. The current word's line in table E is multiplied with every line of table U. This gives a score and a probability for every next token."></svg></div>
+    <div class="net-row"><button class="primary" id="net-next">Next →</button><button id="net-train">▶ Train 300 steps</button><button id="net-again">Start again</button><strong id="net-step"></strong></div>
+    <p class="net-note">A small network that really trains here, on real counts from <em>Friends</em>: 6 words, 6 next tokens, and 4 numbers for each instead of 32. Blue is above 0, orange is below 0. In the code, the lines of <code>U</code> are its columns.</p>
+  </section>
+</div>
+
 <main id="main">
   <section>
     <div class="card brief">
       <h2>Mission</h2>
       <p>In Level 06 your program learned what comes after <strong>one</strong> word, <code>How</code>. Now it learns what comes after <strong>every</strong> word, and you build your first small <strong>neural network</strong>.</p>
-      <p>There is a catch. The model may not keep a big table with every pair of words. Each word gets only <strong>32 numbers</strong>, and the model must work out its predictions from those:</p>
+      <p>There is a catch. The model may not keep a big table with every pair of words. Each word gets only <strong>32 numbers</strong>, its <strong>vector</strong> as in Level 05, and the model must work out its predictions from those:</p>
       <ol>
         <li><strong>Look up</strong> the word's 32 numbers in a table called <code>E</code>.</li>
         <li><strong>Score</strong> every possible next word, using a second table called <code>U</code>.</li>
         <li><strong>Softmax</strong> turns the scores into probabilities, as in Level 06.</li>
       </ol>
       <p>Both tables start as random numbers, so at first the model knows nothing. Then it trains with the loop you already know: <strong>guess, measure, move</strong>.</p>
+      <p><strong>Why bother, if we can count?</strong> Counting works well for one token of context, and your network won't beat it here. But counting breaks down when a model should look further back. Networks don't, and that is why GPT models are built from them. Here you learn how they work on a problem small enough to check.</p>
       <details>
         <summary>Show me the three steps with small numbers</summary>
         <p>Imagine only 2 numbers per word, and only 3 possible next words:</p>
@@ -129,16 +155,36 @@
     </div>
 
     <div class="card sizes">
-      <h2>How many numbers does the model need?</h2>
+      <h2>Why not just count?</h2>
+      <p class="lead">With one token of context, counting is hard to beat: your network will only come close. But look at what happens when a model sees more tokens:</p>
       <table>
-        <thead><tr><th>Model</th><th>Numbers</th></tr></thead>
+        <thead><tr><th>Tokens it sees</th><th>Counted table</th><th>Network like yours</th></tr></thead>
         <tbody>
-          <tr><td>Counted table, every pair of tokens</td><td>1,002,001</td></tr>
-          <tr class="ours"><td>Yours: <code>E</code> and <code>U</code></td><td>64,064</td></tr>
-          <tr><td><a href="../11-tiny-gpt/">Tiny GPT, Level 11</a></td><td>1,057,536</td></tr>
+          <tr class="ours"><td>1 (this level)</td><td>1 million</td><td>64,064</td></tr>
+          <tr><td>2</td><td>1 billion</td><td>96,096</td></tr>
+          <tr><td>3</td><td>1 trillion</td><td>128,128</td></tr>
         </tbody>
       </table>
-      <p>Tiny GPT also begins by looking up a list of numbers for each token, and ends with scores and softmax. What comes in between lets it use more than one token of context.</p>
+      <p>That is how many numbers each model needs. The table explodes, and almost all of it stays empty, as you saw in Level 04. The network grows only a little.</p>
+      <p>It can also <strong>share what it learns</strong>. <code>Monica</code> and <code>Rachel</code> get similar numbers, so what it learns about one helps with the other. A table learns about every word separately.</p>
+      <p>That is why GPT models are networks. <a href="../11-tiny-gpt/">Tiny GPT in Level 11</a> has 1,057,536 numbers, about as many as the table for one token.</p>
+    </div>
+
+    <div class="card sizes" style="margin-top:16px">
+      <h2>How long are the vectors?</h2>
+      <p class="lead">You saw this table in <a href="../05-word-vectors/">Level 05</a>. Here is where your network fits in:</p>
+      <table>
+        <thead><tr><th>Model</th><th>Numbers per token</th></tr></thead>
+        <tbody>
+          <tr class="ours"><td>Inside the network, above</td><td>4</td></tr>
+          <tr class="ours"><td>Yours, in this level</td><td>32</td></tr>
+          <tr><td>Yours, in Level 05</td><td>64</td></tr>
+          <tr><td><a href="../11-tiny-gpt/">Tiny GPT, Level 11</a></td><td>128</td></tr>
+          <tr><td>GPT-2 small (2019)</td><td>768</td></tr>
+          <tr><td>GPT-3 175B (2020)</td><td>12,288</td></tr>
+        </tbody>
+      </table>
+      <p>In Level 05 the vectors came from counting. Now yours are <strong>learned</strong>, as in the GPT models: they start random, and training shapes them. The vector of a token is its row in <code>E</code>.</p>
     </div>
   </section>
 </main>
@@ -365,6 +411,122 @@ const mk = (parent, tag, at, text) => {
 })();
 </script>
 <script>
+// "Inside the network": this level's model with 6 words, 6 next tokens and
+// 4 numbers each. Every word counts equally here, so that the rare ones learn
+// as fast as the common ones.
+(() => {
+  const WORDS = ["How", "What", "Monica", "Ross", "two", "three"], NEXT = ["do", "are", "is", ":", ",", "years"];
+  const COUNTS = [[83, 53, 23, 0, 10, 0], [181, 343, 185, 0, 101, 0], [2, 139, 256, 6984, 498, 0], [3, 104, 402, 7401, 638, 0], [0, 10, 0, 1, 34, 17], [0, 0, 0, 1, 15, 24]];
+  const E0 = [[0.06, -0.07, 0.32, 0.05], [-0.27, 0.18, 0.65, 0.47], [-0.35, -0.63, -0.31, 0.02], [-1.16, -0.11, -0.62, -0.37], [-0.27, -0.16, 0.21, 0.52], [-0.06, 0.68, -0.33, 0.18]];
+  const U0 = [[0.45, -0.5, -0.33, 0.67], [0.05, -0.1, -0.06, 0.39], [-0.37, -0.08, 0.39, 0.13], [-0.46, 0.27, 0.75, -0.16], [-0.23, 0.11, -0.63, 0.73], [0.11, 0.18, 0.76, 0.98]];   // one line per next token
+  const STEPS = 300, LR = 1 / WORDS.length;
+  const REAL = COUNTS.map((row) => row.map((n) => n / row.reduce((a, b) => a + b)));
+  const $ = (id) => document.getElementById(id), svg = $("net");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+  const signed = (v, digits = 1) => (Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v).toFixed(digits).replace("-", "−");
+  let E, U, step, word = 0, phase = 0, change = null, timer = null;
+
+  function predict(e) {
+    const scores = U.map((u) => dot(e, u)), top = Math.max(...scores), x = scores.map((s) => Math.exp(s - top)), sum = x.reduce((a, b) => a + b);
+    return { scores, p: x.map((v) => v / sum) };
+  }
+
+  // One training step: find the changes for both tables first, then move both.
+  function train() {
+    const D = E.map((e, a) => predict(e).p.map((p, b) => p - REAL[a][b]));
+    const dE = E.map((e, a) => e.map((_, k) => -LR * D[a].reduce((sum, d, b) => sum + d * U[b][k], 0)));
+    const dU = U.map((u, b) => u.map((_, k) => -LR * D.reduce((sum, d, a) => sum + d[b] * E[a][k], 0)));
+    E = E.map((e, a) => e.map((v, k) => v + dE[a][k]));
+    U = U.map((u, b) => u.map((v, k) => v + dU[b][k]));
+    step++;
+    return { E: dE, U: dU };
+  }
+
+  const LEFT = 90, RIGHT = 420, TOP = 62, ROW = 40, CELL = 48;
+  function table(rows, names, x0, changes, lit) {
+    rows.forEach((row, i) => {
+      const y = TOP + i * ROW, on = lit === null || lit === i || (step >= STEPS && phase === 0);
+      mk(svg, "text", { x: x0 - 10, y: y + 21, "text-anchor": "end", fill: "#1d1d1b", "font-weight": lit === i ? 700 : 400, opacity: on ? 1 : .45, style: "font-family: var(--mono)" }, names[i]);
+      row.forEach((v, k) => {
+        const x = x0 + k * CELL, d = changes?.[i][k];
+        mk(svg, "rect", { x, y, width: CELL - 3, height: 32, rx: 4, fill: v > 0 ? "#3d5afe" : "#e8710a", "fill-opacity": (on ? 1 : .45) * Math.min(.6, .04 + Math.abs(v) * .25) });
+        mk(svg, "text", { x: x + (CELL - 3) / 2 - (d ? 7 : 0), y: y + 21, "text-anchor": "middle", fill: "#1d1d1b", opacity: on ? 1 : .45, "font-size": d ? 13 : 14 }, signed(v));
+        if (d) mk(svg, "text", { x: x + CELL - 11, y: y + 20, "text-anchor": "middle", fill: d > 0 ? "#1b8a4b" : "#b3261e", "font-size": 10 }, d > 0 ? "▲" : "▼");
+      });
+      if (lit === i) mk(svg, "rect", { x: x0 - 3, y: y - 3, width: 4 * CELL + 3, height: 38, rx: 6, fill: "none", stroke: "#1d1d1b", "stroke-width": 2 });
+    });
+  }
+
+  function draw() {
+    const { scores, p } = predict(E[word]), real = REAL[word], best = real.indexOf(Math.max(...real));
+    const seen = (from) => phase === 0 || phase >= from ? 1 : 0;   // what this part of the step already shows
+    svg.replaceChildren();
+    const title = (x, a, b) => { mk(svg, "text", { x, y: 20, fill: "#1d1d1b", "font-weight": 700 }, a); mk(svg, "text", { x, y: 40, fill: "#6b6a64", "font-size": 13 }, b); };
+    title(LEFT, "E", "one vector per current word");
+    title(RIGHT, "U", "one line per next token");
+    title(640, "Score", "");
+    title(710, "Probability", "black mark: the real share");
+    table(E, WORDS, LEFT, change?.E, phase === 4 ? null : word);
+    table(U, NEXT, RIGHT, change?.U, phase === 2 ? best : null);
+    mk(svg, "text", { x: 318, y: TOP + 3 * ROW + 2, "text-anchor": "middle", fill: "#6b6a64", "font-size": 26 }, "×");
+    NEXT.forEach((_, b) => {
+      const y = TOP + b * ROW, X = (v) => 710 + 220 * v;
+      if (seen(2)) mk(svg, "text", { x: 680, y: y + 21, "text-anchor": "end", fill: "#1d1d1b", "font-weight": phase === 2 && b === best ? 700 : 400 }, signed(scores[b]));
+      if (!seen(3)) return;
+      mk(svg, "rect", { x: 710, y: y + 3, width: 220, height: 26, rx: 4, fill: "#f0efea" });
+      mk(svg, "rect", { x: 710, y: y + 3, width: 220 * p[b], height: 26, rx: 4, fill: "#8c9eff" });
+      mk(svg, "rect", { x: X(real[b]) - 1.5, y, width: 3, height: 32, fill: "#1d1d1b" });
+      mk(svg, "text", { x: 940, y: y + 21, fill: "#1d1d1b" }, `${Math.round(100 * p[b])}%`);
+    });
+    if (phase === 2) mk(svg, "text", { x: 500, y: 328, "text-anchor": "middle", fill: "#1d1d1b", style: "font-family: var(--mono)" },
+      `${NEXT[best]}:  ` + E[word].map((v, k) => `(${signed(v, 2)} × ${signed(U[best][k], 2)})`).join(" + ") + `  =  ${signed(scores[best], 2)}`);
+
+    const gaps = p.map((v, b) => v - real[b]), high = gaps.indexOf(Math.max(...gaps)), low = gaps.indexOf(Math.min(...gaps)), w = WORDS[word];
+    const close = Math.max(...gaps.map(Math.abs)) < 0.02;
+    $("net-caption").textContent = [
+      timer ? "Both tables change in every step, and the bars move towards the real shares."
+        : step >= STEPS ? "Trained! Compare the lines of How and What, Monica and Ross, two and three: similar words got similar vectors."
+        : step ? "Press Next for another step, or let it train." : "Both tables start with random numbers, so the bars are wrong. Press Next to follow one training step.",
+      `1. Look up “${w}” in E. These 4 numbers are its vector.`,
+      `2. Multiply the vector with a line of U, number by number, and add up. That is the score of “${NEXT[best]}”. The other lines work the same way.`,
+      close ? "3. Softmax turns scores into probabilities. They are already close to the real shares, so there is little left to change."
+        : `3. Softmax turns scores into probabilities. Compare them with the real shares: “${NEXT[high]}” is too high, “${NEXT[low]}” is too low.`,
+      "4. Update BOTH tables: ▲ went up a little, ▼ went down a little. All six words were compared, so every line moves.",
+    ][phase];
+    $("net-step").textContent = `Step ${step}`;
+    $("net-next").disabled = !!timer;
+    $("net-train").disabled = !timer && step >= STEPS;
+    $("net-train").textContent = timer ? "❚❚ Pause" : step >= STEPS ? "✓ Trained" : `▶ Train ${STEPS - step} steps`;
+    [...$("net-words").children].forEach((b, i) => b.setAttribute("aria-pressed", i === word));
+  }
+
+  function stop() { clearInterval(timer); timer = null; }
+  function reset() { stop(); E = E0.map((r) => [...r]); U = U0.map((r) => [...r]); step = phase = 0; change = null; draw(); }
+
+  $("net-next").onclick = () => {
+    phase = phase % 4 + 1;
+    change = phase === 4 ? train() : null;
+    draw();
+  };
+  $("net-train").onclick = () => {
+    phase = 0; change = null;
+    if (timer) stop();
+    else if (still) while (step < STEPS) train();
+    else timer = setInterval(() => { train(); if (step >= STEPS) stop(); draw(); }, 50);
+    draw();
+  };
+  $("net-again").onclick = reset;
+  WORDS.forEach((w, i) => {
+    const b = document.createElement("button");
+    b.textContent = w;
+    b.onclick = () => { word = i; if (phase === 4) { phase = 0; change = null; } draw(); };
+    $("net-words").append(b);
+  });
+  reset();
+})();
+</script>
+<script>
 (() => {
   const nothing = "nothing printed";
   const numbers = (s) => (s?.match(/-?\d+(\.\d+)?(e[+-]?\d+)?/g) ?? []).map(Number);
@@ -575,7 +737,7 @@ def _play_steps(n, near_word, after_word):
     $("when").textContent = `Step ${count(step)}, test perplexity ${perplexity.toFixed(2)}` + (left ? `, about ${left} s left` : "");
     $("say").classList.remove("bad");
     $("say").textContent = done
-      ? `Done: ${perplexity.toFixed(2)}. Your network came close to the counted model's ${COUNTED}, with 15 times fewer numbers, but it didn't pass it. Both see only one token, and one token doesn't say much about the next. To get much better, a model needs more context.`
+      ? `Done: ${perplexity.toFixed(2)}, close to the counted model's ${COUNTED}. Your network started from random numbers, uses 15 times fewer of them than the table, and found out by itself which words are alike. With one token of context, counting is still a little better. But only the network can go on to longer contexts, where a counted table gets far too big.`
       : step === FIRST && !playing ? "This is your model after the 100 steps of your last run. Training to step 1,500 takes about 2 minutes. You can stop at any time."
       : perplexity > points.at(-2)?.[1] + 0.5 ? "It just got a little worse. That is normal: some steps are too big and jump over the lowest point, as in Level 06."
       : `The model is torn between about ${Math.round(perplexity)} tokens. The counted model: ${COUNTED}.`;
