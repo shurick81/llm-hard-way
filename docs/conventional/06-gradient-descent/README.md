@@ -335,9 +335,11 @@ first.
 
 ## Where next
 
-Your model answers one question: what comes after `How`?
-[Exercise 07: Neural Bigram](../07-neural-bigram/) does the same for every word at
-once.
+Your model answers one question: what comes after `How`? For that alone it
+learned 23,256 numbers. Doing the same for each of the 23,256 words would take
+541 million, and what it learned about `two` would still say nothing about
+`three`. Can one model learn every word at once, with far fewer numbers? That is
+[Exercise 07: Neural Bigram](../07-neural-bigram/).
 
 ## Extra exercises
 

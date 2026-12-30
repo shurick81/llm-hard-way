@@ -114,5 +114,10 @@ colons and stage directions in roughly the right places. Short stretches of
 it may almost make sense, but whole sentences still won't: the model only
 ever looks one token back.
 
-In [Exercise 03](../03-ask-the-model/) you use this model the way people use
-an LLM: ask it for the next token, and control how it chooses.
+## Where next
+
+You have a model, but so far you have mostly read its statistics. And `my` alone
+can be followed by 1,111 different tokens. Which one should the model
+say? Always the most likely one, or sometimes another? In
+[Exercise 03: Ask the Model](../03-ask-the-model/) you ask it for the next token,
+and control how it chooses.

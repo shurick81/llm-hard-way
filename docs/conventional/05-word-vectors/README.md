@@ -266,9 +266,12 @@ The makers of ChatGPT, Claude and Gemini don't publish this number.
 
 ## Where next
 
-Your vectors came from counting, but LLMs learn theirs.
-[Exercise 06: Learning by Small Steps](../06-gradient-descent/) shows how a
-program can learn numbers instead of counting them.
+Your vectors came from counting, and counting only knows what it has already
+seen. In Exercise 04, almost every long context was new, and the counts had
+nothing to say about it. LLMs read thousands of tokens at once, so they can't
+work that way. Can a program **learn** its numbers instead?
+[Exercise 06: Learning by Small Steps](../06-gradient-descent/) starts with the
+smallest possible case.
 
 ## Extra exercises
 

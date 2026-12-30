@@ -365,8 +365,10 @@ but it has no plan for the scene.
 
 ## Where next
 
-You have built one block of a transformer: look, then think. In
-[Exercise 11: Tiny GPT](../11-tiny-gpt/) you stack four of them, and you have a
+You have built one block of a transformer: look, then think. But every token gets
+only **one** look. Whatever it works out while thinking, no other token can use.
+What if they could look again, and then again? In
+[Exercise 11: Tiny GPT](../11-tiny-gpt/) you stack four blocks, and you have a
 GPT.
 
 ## Extra exercises

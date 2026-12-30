@@ -74,6 +74,12 @@ Your generated text from step 4 should look like random letters, spaces
 and line breaks in roughly the right proportions, but with no real words.
 That is expected: this model has no memory of what came before.
 
+## Where next
+
+In this text, `q` is always followed by `u`. Your model can't know that: it picks
+every character as if it were the first. What if it could see just one token back? That is
+[Exercise 02: Word Bigrams](../02-word-bigrams/).
+
 ## Extra exercises
 
 Now split the text into **words** instead of characters. Word tokens need
