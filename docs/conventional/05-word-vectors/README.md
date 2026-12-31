@@ -253,6 +253,7 @@ Every LLM starts by turning each token into a vector like yours, only longer:
 | **Yours, the vectors** | **64** |
 | GPT-2 small (2019) | 768 |
 | GPT-3 175B (2020) | 12,288 |
+| Qwen3.5 9B (2026) | 4,096 |
 
 The makers of ChatGPT, Claude and Gemini don't publish this number.
 
@@ -261,8 +262,9 @@ The makers of ChatGPT, Claude and Gemini don't publish this number.
 - **Longer isn't automatically better.** Longer vectors can hold more
   differences between words, but they also need more text and more computing.
 
-*Sources: the [GPT-2 small configuration](https://huggingface.co/openai-community/gpt2/blob/main/config.json) (`n_embd`) and the
-[GPT-3 paper](https://arxiv.org/abs/2005.14165).*
+*Sources: the [GPT-2 small configuration](https://huggingface.co/openai-community/gpt2/blob/main/config.json) (`n_embd`), the
+[GPT-3 paper](https://arxiv.org/abs/2005.14165) and the
+[Qwen3.5 9B configuration](https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/config.json) (`hidden_size`).*
 
 ## Where next
 

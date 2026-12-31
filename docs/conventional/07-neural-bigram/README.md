@@ -303,13 +303,15 @@ network fits in:
 | [Tiny GPT, Exercise 11](../11-tiny-gpt/) | 128 |
 | GPT-2 small (2019) | 768 |
 | GPT-3 175B (2020) | 12,288 |
+| Qwen3.5 9B (2026) | 4,096 |
 
 In Exercise 05 the vectors came from counting. Now yours are **learned**, as in
 the GPT models: they start random, and training shapes them. The vector of a
 token is its row in `E`.
 
-*Sources: the [GPT-2 small configuration](https://huggingface.co/openai-community/gpt2/blob/main/config.json) (`n_embd`) and the
-[GPT-3 paper](https://arxiv.org/abs/2005.14165).*
+*Sources: the [GPT-2 small configuration](https://huggingface.co/openai-community/gpt2/blob/main/config.json) (`n_embd`), the
+[GPT-3 paper](https://arxiv.org/abs/2005.14165) and the
+[Qwen3.5 9B configuration](https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/config.json) (`hidden_size`).*
 
 ## Where next
 

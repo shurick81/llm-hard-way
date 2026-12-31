@@ -149,18 +149,20 @@
     <p class="note">Bits per character on new text: how surprised the model is. Lower is better.</p>
     <p>After looking, every token works on what it has collected, with a hidden layer as in Exercise 09. Look, then think: that is one <strong>block</strong> of a <strong>transformer</strong>, the T in GPT.</p>
     <div class="scroll"><table>
-      <thead><tr><th></th><th>Exercise 10</th><th>Exercise 11</th><th>GPT-3 (2020)</th></tr></thead>
+      <thead><tr><th></th><th>Exercise 10</th><th>Exercise 11</th><th>GPT-3 (2020)</th><th>Qwen3.5 9B (2026)</th></tr></thead>
       <tbody>
-        <tr><th>Blocks, one after the other</th><td>1</td><td>4</td><td>96</td></tr>
-        <tr><th>Heads in each block</th><td>4</td><td>4</td><td>96</td></tr>
-        <tr><th>Tokens it can see</th><td>64</td><td>64</td><td>2,048</td></tr>
-        <tr><th>Weights</th><td>461,952</td><td>1 million</td><td>175 billion</td></tr>
+        <tr><th>Blocks, one after the other</th><td>1</td><td>4</td><td>96</td><td>32</td></tr>
+        <tr><th>Heads in each block</th><td>4</td><td>4</td><td>96</td><td>16</td></tr>
+        <tr><th>Tokens it can see</th><td>64</td><td>64</td><td>2,048</td><td>262,144</td></tr>
+        <tr><th>Weights</th><td>461,952</td><td>1 million</td><td>175 billion</td><td>9 billion</td></tr>
       </tbody>
     </table></div>
-    <p>With more blocks, a token can look at tokens that have already looked at others. The large models of today have many refinements, but this idea is still at the centre.</p>
+    <p>With more blocks, a token can look at tokens that have already looked at others.</p>
+    <p>Qwen3.5 9B is a model you can download and run on a good home computer. It has about 19 times fewer weights than GPT-3, but can see 128 times as many tokens. Looking back at every token gets expensive with so much text, so only every fourth block does it as in this demo. The other blocks keep a running summary of what they have read, which is much cheaper. The large models of today have many such refinements, but attention is still at the centre.</p>
+    <p class="note">Sources: the <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">GPT-3 paper</a> and <a href="https://huggingface.co/Qwen/Qwen3.5-9B" target="_blank" rel="noopener">Qwen's model page</a>.</p>
     <p class="go"><a href="../../gamified/10-attention/">Build it in the browser (Level 10) →</a> <a href="../../conventional/10-attention/">Build it on your own computer (Exercise 10) →</a></p>
   </section>
-  <p class="note">The numbers in the warm-up and in step 3 are made up. All the others in steps 1 to 6 were measured on our trained model.</p>
+  <p class="note">The numbers in the warm-up and in step 3 are made up. GPT-3 and Qwen3.5 are described by their makers. All the other numbers in steps 1 to 6 were measured on our trained model.</p>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);

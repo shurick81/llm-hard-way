@@ -216,12 +216,13 @@ Show this in both versions:
 | **Ours, the vectors** | 64 |
 | GPT-2 small (2019) | 768 |
 | GPT-3 175B (2020) | 12,288 |
+| Qwen3.5 9B (2026) | 4,096 |
 
 The makers of closed models such as ChatGPT, Claude and Gemini don't publish
 this number. Two differences to explain: LLMs learn their vectors by training
 instead of counting, and a bigger number alone doesn't make a better model.
 
-Sources: GPT-2's published `config.json` and the GPT-3 paper. The list is short on purpose.
+Sources: the published `config.json` of GPT-2 and Qwen3.5 9B, and the GPT-3 paper. The list is short on purpose.
 
 ## Other pages
 
