@@ -363,6 +363,22 @@ simple explanation, and many don't.
 **A good score doesn't make a good story.** The model guesses the next token well,
 but it has no plan for the scene.
 
+## Watch it explained
+
+[Attention in transformers, step-by-step](https://www.youtube.com/watch?v=eMlx5fFNoYc)
+by 3Blue1Brown shows queries, keys and values with pictures and a voice. It takes
+about 26 minutes. Three things are different there:
+
+- **The model is bigger.** The numbers come from GPT-3: 12,288 per token and 96
+  heads in every block. Yours has 128 numbers and 4 heads.
+- **The table is turned.** There, each *column* shows where one token looks and
+  adds up to 1. In your `attention`, it is each *row*.
+- **The example is made up.** Adjectives that change the meaning of a noun are
+  easy to picture, but real heads are often harder to explain.
+
+It is chapter 6 of a series. Chapter 5 introduces transformers, if you want more
+background first.
+
 ## Where next
 
 You have built one block of a transformer: look, then think. But every token gets

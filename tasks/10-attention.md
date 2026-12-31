@@ -161,8 +161,14 @@ has a neat explanation.
 ### Hands-on introduction
 
 `docs/demos/attention/`: six steps without code, for readers who are new to
-machine learning. Both tracks link to it at the top. Only the query and key
-example (step 3) is made up, the rest is measured on our model.
+machine learning. Both tracks link to it at the top. Only the warm-up and the
+query and key example (step 3) are made up, the rest is measured on our model.
+
+It opens with a warm-up without language: guess what goes into the suitcase
+next. The last item (batteries) asks a question (query), the items before it
+wear tags (keys), and the camera hands over the most (value). Learners can
+change the first and the last item, and move an item to see that distance alone
+doesn't matter.
 
 `generate` is in the locked output code, not in the given code: functions there
 can't see the learner's `forward`.

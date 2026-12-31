@@ -192,6 +192,17 @@ takes home  0.04×10 + 0.87×50 + 0.09×20 = about 46</pre>
       </table>
       <p>In Level 04, counting got worse after 2 tokens. This model improves all the way to 64. (Here every token sees exactly that many tokens, if there are that many, so the last number isn't quite 1.638.)</p>
     </div>
+
+    <div class="card brief" style="margin-top:16px">
+      <h2>Watch it explained</h2>
+      <p><a href="https://www.youtube.com/watch?v=eMlx5fFNoYc" target="_blank" rel="noopener">Attention in transformers, step-by-step</a> by 3Blue1Brown shows queries, keys and values with pictures and a voice. It takes about 26 minutes. Three things are different there:</p>
+      <ul>
+        <li><strong>The model is bigger.</strong> The numbers come from GPT-3: 12,288 per token and 96 heads in every block. Yours has 128 numbers and 4 heads.</li>
+        <li><strong>The table is turned.</strong> There, each <em>column</em> shows where one token looks and adds up to 1. In your code, it is each <em>row</em>.</li>
+        <li><strong>The example is made up.</strong> Adjectives that change the meaning of a noun are easy to picture, but real heads are often harder to explain.</li>
+      </ul>
+      <p>It is chapter 6 of a series. Chapter 5 introduces transformers, if you want more background first.</p>
+    </div>
   </section>
 </main>
 

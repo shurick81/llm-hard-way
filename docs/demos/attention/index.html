@@ -21,6 +21,10 @@
   .row button.on { border-color: var(--accent); background: #e8ecff; font-weight: 600; }
   .row button.right { border-color: var(--ok); background: var(--ok-bg); }
   .say { min-height: 3em; }
+  .row.in { margin: 0; }
+  #belt { max-width: 580px; margin: 0 auto 8px; font-size: 16px; }
+  #next0 { grid-template-columns: 7.5em 1fr; max-width: 580px; margin: 0 auto 12px; }
+  #say0 { min-height: 4.6em; }
   .remember { margin: 14px 0 0 !important; padding: 10px 14px; border-left: 4px solid var(--accent); background: #eef0ff; border-radius: 0 8px 8px 0; }
   .bars { display: grid; grid-template-columns: 6em 1fr; gap: 5px 10px; align-items: center; margin-bottom: 12px; }
   .bars > code { background: none; text-align: right; font-size: 14px; white-space: pre; }
@@ -68,10 +72,24 @@
   <a href="../../conventional/10-attention/">Exercise 10</a>
 </header>
 <div class="page">
-  <p>This is <strong>attention</strong>, the idea that modern language models are built on. Six short steps, no code. Two things to know first: a model reads text as <strong>tokens</strong> (words or pieces of words), and each token is a list of numbers, its <strong>vector</strong>.</p>
+  <p>This is <strong>attention</strong>, the idea that modern language models are built on. First a warm-up without any language, then six short steps with real words. No code.</p>
+
+  <section class="card step" id="warmup">
+    <h2>Warm-up: what goes into the suitcase next?</h2>
+    <p>Someone is packing. The last thing they packed is <strong id="last0"></strong>. What comes next? The last item alone doesn't tell you much, so it has to <strong>ask the items before it</strong>.</p>
+    <div class="row"><span>First item:</span><span class="row in" id="first0"></span></div>
+    <div class="row"><span>Last item:</span><span class="row in" id="lasts0"></span></div>
+    <svg id="belt" viewBox="0 0 500 300" role="img"></svg>
+    <div class="bars" id="next0"></div>
+    <p class="say" id="say0" role="status"></p>
+    <div class="row"><button class="primary" id="go0"></button><button id="move0"></button></div>
+    <p class="remember"><strong>Remember:</strong> the last item asks a question, the <strong>query</strong>. Every item wears a tag, its <strong>key</strong>. The better they fit, the more clearly you see that item, and the more you take from what it tells you, its <strong>value</strong>. That is attention. A language model does the same with words.</p>
+    <p class="note" style="margin:12px 0 0">We made up the items, tags and percentages. In a real model nobody writes the questions and tags: they are lists of numbers, found by training. And one thing is different: packing order hardly matters, but word order does. That is step 5.</p>
+  </section>
 
   <section class="card step" id="step1">
     <h2><span>1</span>One word is not enough</h2>
+    <p>Now with words. A model reads text as <strong>tokens</strong> (words or pieces of words), and each token is a list of numbers, its <strong>vector</strong>.</p>
     <p>Each of these lines ends with the same word, <code>you</code>. What comes next? Think of an answer, then click a line to see our model's.</p>
     <div class="row" id="cases1"></div>
     <div class="bars" id="next1"></div>
@@ -142,7 +160,7 @@
     <p>With more blocks, a token can look at tokens that have already looked at others. The large models of today have many refinements, but this idea is still at the centre.</p>
     <p class="go"><a href="../../gamified/10-attention/">Build it in the browser (Level 10) →</a> <a href="../../conventional/10-attention/">Build it on your own computer (Exercise 10) →</a></p>
   </section>
-  <p class="note">The numbers in step 3 are made up. All the others in steps 1 to 6 were measured on our trained model.</p>
+  <p class="note">The numbers in the warm-up and in step 3 are made up. All the others in steps 1 to 6 were measured on our trained model.</p>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -175,6 +193,86 @@ function choose(box, names, first, onPick) {
 }
 const shade = (e, p) => { e.style.background = `rgba(61,90,254,${(.07 + .85 * p).toFixed(2)})`; e.style.color = p > .5 ? "#fff" : ""; };
 const LINES = CASES.map((c) => c.t.slice(7).replace(" ,", ","));
+
+// Warm-up. key and query: [power, washing]. The shares are a real softmax of query x key.
+{
+  const THINGS = {
+    camera: { icon: "📷", tag: "needs power", key: [3, 0], tells: "someone wants to take photos" },
+    flashlight: { icon: "🔦", tag: "needs power", key: [3, 0], tells: "someone will be out in the dark" },
+    soap: { icon: "🧼", tag: "for washing", key: [0, 3], tells: "someone packs things for the bathroom" },
+    socks: { icon: "🧦", tag: "clothing", key: [0, 0] },
+    batteries: { icon: "🔋", tag: "gives power", key: [.5, 0], query: [1, 0], asks: "Who needs power?" },
+    toothbrush: { icon: "🪥", tag: "cleans teeth", key: [0, .5], query: [0, 1], asks: "What else is for washing?" },
+  };
+  const FIRST = ["camera", "flashlight"], LAST = ["batteries", "toothbrush"], NEXT = ["memory card", "tent", "toothpaste", "towel"];
+  const GUESS = { camera: [.62, .06, .01, .01], flashlight: [.03, .6, .01, .02], soap: [.01, .01, .64, .2] };
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches, svg = $("belt"), X = (i) => 50 + 100 * i, was = {};
+  let first = "camera", last = "batteries", near = false, stage = 0;
+  const rows = NEXT.map((n) => { el($("next0"), "code", n); const d = el($("next0"), "div"); return [el(d, "i"), el(d, "span")]; });
+
+  // Send a dot from one point to another.
+  function fly(x1, y1, x2, y2, r, fill) {
+    if (still) return;
+    mk(svg, "circle", { r, fill, opacity: 0 }).animate([{ transform: `translate(${x1}px,${y1}px)`, opacity: 1 }, { transform: `translate(${x2}px,${y2}px)`, opacity: 1 }], { duration: 1100, iterations: 2, easing: "ease-in-out" });
+  }
+
+  function draw(moving) {
+    const items = near ? ["socks", "soap", first, last] : [first, "soap", "socks", last], q = THINGS[last].query;
+    const e = items.map((n) => Math.exp(q[0] * THINGS[n].key[0] + q[1] * THINGS[n].key[1])), sum = e.reduce((a, b) => a + b), share = e.map((v) => v / sum);
+    const best = items[share.indexOf(Math.max(...share))], guess = GUESS[best];
+    svg.replaceChildren();
+    mk(svg, "rect", { x: 5, y: 160, width: 490, height: 6, rx: 3, fill: "#c9c6bb" });
+    if (stage >= 1) {
+      const w = 8.6 * THINGS[last].asks.length + 20;
+      items.forEach((_, i) => { if (i < 3) mk(svg, "line", { x1: 350, y1: 32, x2: X(i), y2: 57, stroke: "#3d5afe", "stroke-dasharray": "3 4", opacity: stage === 1 ? .8 : .25 }); });
+      mk(svg, "rect", { x: 350 - w / 2, y: 6, width: w, height: 26, rx: 13, fill: "#3d5afe" });
+      mk(svg, "text", { x: 350, y: 24, "text-anchor": "middle", fill: "#fff", "font-weight": 600 }, THINGS[last].asks);
+    }
+    items.forEach((n, i) => {
+      const t = THINGS[n], p = share[i], seen = stage >= 2, g = mk(svg, "g", { transform: `translate(${X(i)} 0)` }), hit = seen && n === best;
+      if (moving && !still && was[n] !== undefined && was[n] !== X(i)) g.animate([{ transform: `translate(${was[n]}px,0)` }, { transform: `translate(${X(i)}px,0)` }], { duration: 700, easing: "ease-in-out" });
+      was[n] = X(i);
+      mk(g, "rect", { x: -47, y: 57, width: 94, height: 23, rx: 5, fill: hit ? "#e6f4ea" : "#f0efea", stroke: hit ? "#1b8a4b" : "#d6d3c8" });
+      mk(g, "text", { y: 73, "text-anchor": "middle", fill: "#1d1d1b", "font-size": 15 }, t.tag);
+      mk(g, "text", { y: 128, "text-anchor": "middle", "font-size": 40, opacity: seen ? .12 + .88 * p / Math.max(...share) : 1 }, t.icon);
+      mk(g, "text", { y: 153, "text-anchor": "middle", fill: "#1d1d1b", "font-weight": i === 3 ? 700 : 400 }, n);
+      if (seen) mk(g, "text", { y: 185, "text-anchor": "middle", fill: "#3d5afe", "font-weight": 700, "font-size": 18 }, pct(p));
+      if (stage >= 3) mk(svg, "line", { x1: X(i), y1: 191, x2: 250, y2: 224, stroke: "#3d5afe", "stroke-width": 1 + 9 * p, opacity: .2 + .4 * p, "stroke-linecap": "round" });
+    });
+    mk(svg, "rect", { x: 414, y: 88, width: 72, height: 56, rx: 8, fill: "none", stroke: "#a5a39b", "stroke-dasharray": "5 4" });
+    mk(svg, "text", { x: 450, y: 125, "text-anchor": "middle", fill: "#6b6a64", "font-size": 26 }, "?");
+    if (stage >= 3) {
+      mk(svg, "rect", { x: 130, y: 224, width: 240, height: 70, rx: 10, fill: "#eef0ff", stroke: "#3d5afe" });
+      mk(svg, "text", { x: 200, y: 262, "text-anchor": "middle", "font-size": 30 }, THINGS[last].icon);
+      mk(svg, "text", { x: 250, y: 260, "text-anchor": "middle", "font-size": 22, fill: "#1d1d1b" }, "+");
+      items.forEach((n, i) => mk(svg, "text", { x: 300, y: 262, "text-anchor": "middle", "font-size": 30, opacity: share[i] }, THINGS[n].icon));
+      mk(svg, "text", { x: 250, y: 284, "text-anchor": "middle", fill: "#1d1d1b", "font-weight": 600 }, best === "soap" ? "a toothbrush, next to soap" : `batteries for a ${best}`);
+    }
+    if (!moving && stage === 1) items.forEach((_, i) => { if (i < 3) fly(350, 32, X(i), 57, 5, "#3d5afe"); });
+    if (!moving && stage === 3) items.forEach((_, i) => fly(X(i), 191, 250, 224, 2 + 7 * share[i], "#3d5afe"));
+    rows.forEach(([bar, text], i) => { bar.style.width = stage >= 4 ? 75 * guess[i] / .65 + "%" : 0; text.textContent = stage >= 4 ? pct(guess[i]) : ""; });
+
+    const one = last === "batteries" ? "The batteries" : "The toothbrush", own = pct(share[3]);
+    const say = [
+      "Look at the belt and make your own guess. Then press the button.",
+      `${one} asked: “${THINGS[last].asks}” The question goes to every item at the same time. It is the query.`,
+      `The question is compared with every tag, the key. The ${best} fits best, so you see it clearly. The rest turns almost see-through, even the ${last} (${own}). The shares add up to 100%.`,
+      `Every item hands over what it can tell you, its value. The ${best} says: “${THINGS[best].tells}”. Its line is the thickest, so it counts most in the mix. The mix is added to the ${last}.`,
+      `Now a guess is easy: ${NEXT[guess.indexOf(Math.max(...guess))]}. Try another first item, or another last item. (The missing percent belong to all the other things people pack.)`,
+    ];
+    $("say0").textContent = moving && stage >= 2 ? `The ${first} moved, but every share stayed the same. What counts is how well question and tag fit, not how near an item is.`
+      : stage === 4 && last === "toothbrush" ? `Another last item, another question: now the soap is clear and the ${first} fades. The guess is ${NEXT[2]}. Change the first item: it makes no difference here.` : say[stage];
+    svg.setAttribute("aria-label", `On the belt: ${items.map((n, i) => `${n}, tag “${t(n)}”` + (stage >= 2 ? `, share ${pct(share[i])}` : "")).join("; ")}; then an empty place.`);
+    $("last0").textContent = last === "batteries" ? "batteries" : "a toothbrush";
+    $("go0").textContent = ["Ask the question →", "Compare it with the tags →", "Mix what they tell you →", "Guess the next item →", "Start again"][stage];
+    $("move0").textContent = near ? `Move the ${first} back to the start` : `Move the ${first} next to the ${last}`;
+  }
+  const t = (n) => THINGS[n].tag, label = (n) => `${THINGS[n].icon} ${n}`;
+  choose($("first0"), FIRST.map(label), 0, (i) => { first = FIRST[i]; draw(); });
+  choose($("lasts0"), LAST.map(label), 0, (i) => { last = LAST[i]; draw(); });
+  $("go0").onclick = () => { stage = (stage + 1) % 5; draw(); };
+  $("move0").onclick = () => { near = !near; draw(true); };
+}
 
 // 1
 choose($("cases1"), LINES.map((l) => l + " …"), null, (i) => { bars($("next1"), CASES[i].next); $("say1").textContent = CASES[i].say; });
