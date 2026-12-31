@@ -102,6 +102,7 @@
         <li><strong>Softmax</strong> turns the scores into probabilities, as in Level 06.</li>
       </ol>
       <p>Both tables start as random numbers, so at first the model knows nothing. Then it trains with the loop you already know: <strong>guess, measure, move</strong>.</p>
+      <p>There is one new thing. With two tables, which one caused a mistake? To find out, the model passes the mistake <strong>back</strong>, from the end to the start: first to <code>U</code>, then through <code>U</code> to <code>E</code>. This is called <strong>backpropagation</strong>.</p>
       <p><strong>Why bother, if we can count?</strong> Counting works well for one token of context, and your network won't beat it here. But counting breaks down when a model should look further back. Networks don't, and that is why GPT models are built from them. Here you learn how they work on a problem small enough to check.</p>
       <details>
         <summary>Show me the three steps with small numbers</summary>
@@ -114,6 +115,21 @@
 
 3. softmax   is 0.94   do 0.02   the 0.05</pre>
         <p>That is all a prediction is: multiply, add, softmax. (The three shares are rounded.) <code>E @ U</code> does steps 1 and 2 for all words at once: <code>@</code> means "multiply and add up like this, for every row and column".</p>
+      </details>
+      <details>
+        <summary>Show me backpropagation with the same numbers</summary>
+        <p>The model said <code>do</code> 0.02 after <code>Monica</code>. Suppose that <code>do</code> really came next:</p>
+        <pre>forward    Monica [2, 1]  →  × U  →  is 0.94   do 0.02   the 0.05
+
+mistake D  predicted − real          is +0.94  do −0.98  the +0.05
+U comes last, so it gets the mistake directly:
+  line of "do"   −0.98 × [2, 1]                    = [−1.97, −0.98]
+then back through U, to reach E:
+  Monica         0.94×[1, 1] − 0.98×[0, −1] + 0.05×[1, −2]
+                                                   = [0.98, 1.83]</pre>
+        <p>These are the gradients. They point uphill, so both tables move the other way: <code>do</code>'s line goes up, and Monica's numbers go down. After one step with learning rate 0.5, <code>do</code> has gone from 0.02 to 0.47.</p>
+        <p><strong>Backpropagation is not gradient descent.</strong> Backpropagation <em>finds</em> the gradient. Gradient descent <em>uses</em> it to take the step. In Level 06 there was only one list of numbers, so there was nothing to pass back.</p>
+        <p>In the code, it is the two lines <code>dU = E.T @ D</code> and <code>dE = D @ U.T</code>. Level 09 does the same through more layers.</p>
       </details>
       <details>
         <summary>Why so few numbers?</summary>
@@ -186,6 +202,16 @@
         </tbody>
       </table>
       <p>In Level 05 the vectors came from counting. Now yours are <strong>learned</strong>, as in the GPT models: they start random, and training shapes them. The vector of a token is its row in <code>E</code>.</p>
+    </div>
+
+    <div class="card brief" style="margin-top:16px">
+      <h2>Watch it explained</h2>
+      <p><a href="https://www.youtube.com/watch?v=Ilg3gGewQ5U" target="_blank" rel="noopener">Backpropagation, intuitively</a> by 3Blue1Brown shows with pictures how a mistake is passed back. It takes about 13 minutes and is optional. Two things are different there:</p>
+      <ul>
+        <li><strong>The model has more layers</strong> and reads handwritten digits. Yours has two tables, so the mistake goes back only one step.</li>
+        <li><strong>The loss is called "cost".</strong></li>
+      </ul>
+      <p>It is chapter 3 of the series. Chapter 2 is the video in <a href="../06-gradient-descent/">Level 06</a>.</p>
     </div>
   </section>
 </main>
@@ -279,10 +305,13 @@ def loss(E, U, counts=C):
 
 # 3. Which way is uphill? Predicted minus real, for every pair.
 #    The loss is an average over N pairs, so its gradient is too.
+#    Then backpropagation: pass the mistake D back, last table first.
 def gradients(E, U):
     predicted = predict(E, U) * C.sum(axis=1, keepdims=True)
     D = predicted - C
-    return D @ U.T, E.T @ D                 # one for E, one for U
+    dU = E.T @ D            # U comes last: it gets D directly
+    dE = D @ U.T            # back through U, to reach E
+    return dE, dU
 
 # 4. Train: move BOTH tables a little downhill, again and again.
 def train(E, U, steps, lr=10):
@@ -493,7 +522,7 @@ const mk = (parent, tag, at, text) => {
       `2. Multiply the vector with a line of U, number by number, and add up. That is the score of “${NEXT[best]}”. The other lines work the same way.`,
       close ? "3. Softmax turns scores into probabilities. They are already close to the real shares, so there is little left to change."
         : `3. Softmax turns scores into probabilities. Compare them with the real shares: “${NEXT[high]}” is too high, “${NEXT[low]}” is too low.`,
-      "4. Update BOTH tables: ▲ went up a little, ▼ went down a little. All six words were compared, so every line moves.",
+      "4. Backpropagation: the mistakes of all six words go back, first to U, then through U to E. Then BOTH tables move a little: ▲ up, ▼ down.",
     ][phase];
     $("net-step").textContent = `Step ${step}`;
     $("net-next").disabled = !!timer;

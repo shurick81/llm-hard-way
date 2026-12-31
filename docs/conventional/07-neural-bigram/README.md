@@ -155,14 +155,42 @@ every pair of tokens:
 predicted count[a, b] = P[a, b] · (how often a occurs as the first token)
 
 D  = (predicted count − C) / N
-dE = D @ U.T
 dU = E.T @ D
+dE = D @ U.T
 ```
 
-`D` says which scores are too high and which are too low. The last two lines
-pass that message back to the numbers the scores were made from. In bigger
-networks this is called **backpropagation**. You don't have to derive the
-formulas, because you can check them.
+`D` is the mistake at the end of the model: which scores are too high, and which
+are too low. But the model has two tables, so which numbers caused it? To find
+out, pass the mistake **back**, last table first:
+
+1. `U` comes last, so it gets the mistake directly: `dU = E.T @ D`.
+2. `E` comes before `U`, so the mistake must go back through `U` to reach it:
+   `dE = D @ U.T`.
+
+This is called **backpropagation**. Here it is with the small numbers from the
+intro. Suppose that `do` really came after `Monica`:
+
+```text
+forward    Monica [2, 1]  →  × U  →  is 0.94   do 0.02   the 0.05
+
+mistake D  predicted − real          is +0.94  do −0.98  the +0.05
+U comes last, so it gets the mistake directly:
+  do's numbers  −0.98 × [2, 1]                    = [−1.97, −0.98]
+then back through U, to reach E:
+  Monica         0.94×[1, 1] − 0.98×[0, −1] + 0.05×[1, −2]
+                                                   = [0.98, 1.83]
+```
+
+These gradients point uphill, so both tables move the other way: `do`'s numbers
+in `U` go up, and Monica's go down. After one step with learning rate 0.5, `do`
+has gone from 0.02 to 0.47.
+
+**Backpropagation is not gradient descent.** Backpropagation *finds* the
+gradient. Gradient descent *uses* it to take the step. In Exercise 06 there was
+only one list of numbers, so there was nothing to pass back. In
+[Exercise 09](../09-window-of-vectors/) you will do the same through more layers.
+
+You don't have to derive the formulas, because you can check them.
 
 Write `gradients(E, U)`, which returns `(dE, dU)`. Then nudge single numbers up
 and down by `ε = 1e-5` and measure the slope, as in Exercise 06. Compare:
@@ -312,6 +340,19 @@ token is its row in `E`.
 *Sources: the [GPT-2 small configuration](https://huggingface.co/openai-community/gpt2/blob/main/config.json) (`n_embd`), the
 [GPT-3 paper](https://arxiv.org/abs/2005.14165) and the
 [Qwen3.5 9B configuration](https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/config.json) (`hidden_size`).*
+
+## Watch it explained
+
+[Backpropagation, intuitively](https://www.youtube.com/watch?v=Ilg3gGewQ5U)
+by 3Blue1Brown shows with pictures how a mistake is passed back. It takes about
+13 minutes and is optional. Two things are different there:
+
+- **The model has more layers** and reads handwritten digits. Yours has two
+  tables, so the mistake goes back only one step.
+- **The loss is called "cost".**
+
+It is chapter 3 of the series. Chapter 2 is the video in
+[Exercise 06](../06-gradient-descent/).
 
 ## Where next
 

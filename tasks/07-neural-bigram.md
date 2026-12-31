@@ -26,7 +26,8 @@ What students should take away:
    word, and softmax turns scores into probabilities.
 2. **Training is Exercise 06, many times over.** The gradient is still
    predicted minus real, now for every pair of words, and it flows back into
-   both `E` and `U`.
+   both `E` and `U`. This is **backpropagation**: introduce the word here. See
+   "Backpropagation" in Part 2.
 3. **Random start.** The model starts knowing nothing: loss 6.9104, almost
    exactly `ln 1001`. The same seed always gives the same numbers.
 4. **Learning gets about as far as counting, not further.** On the test text
@@ -133,6 +134,24 @@ Every number depends on these rules. State them in the exercise text.
 
    Compare with Exercise 05. The groups are similar, made by a different
    method: here the vectors are whatever helps predict the next word.
+
+### Backpropagation
+
+Explain it in both tracks, at step 3, before the gradient check:
+
+- **Two different things.** Backpropagation finds the gradient. Gradient
+  descent uses it to take the step. Exercise 06 had only one layer of numbers,
+  so there was nothing to pass back.
+- **Two lines, last table first.** `D` is the error at the output, predicted
+  minus real. `dU = E.T @ D` uses it directly, because `U` comes last.
+  `dE = D @ U.T` passes it back through `U` to reach `E`.
+- **Where it leads.** Exercise 09 does the same through more layers.
+
+At the end, link this optional video:
+[Backpropagation, intuitively](https://www.youtube.com/watch?v=Ilg3gGewQ5U) by
+3Blue1Brown, chapter 3 of the series whose chapter 2 is linked in Exercise 06.
+As there, say what is different: its network has more layers and reads
+handwritten digits, and it says "cost" where we say "loss".
 
 Reference: `_solutions/07-neural-bigram/solution.py` (local only, already
 written). It prints every answer above:
